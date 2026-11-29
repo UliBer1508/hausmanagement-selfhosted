@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import { addMonths, format, parseISO, subDays } from 'date-fns';
 import { AlertTriangle, UserCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -7,12 +6,12 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
-import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
-import { useHouses, useUpdateHouse } from '@/hooks/useHouses';
+import { useHouses } from '@/hooks/useHouses';
 import type { TenantInfo } from '@/types';
 import type { RentalOffer } from '@/hooks/useRentalInquiries';
-import type { RentalContract } from '@/hooks/useRentalContracts';
+import { useTakeOverTenant, type RentalContract } from '@/hooks/useRentalContracts';
+import { uebernahmeAusVertrag } from '@/lib/rentalContract';
 
 interface RentalTenantTakeoverDialogProps {
   open: boolean;
@@ -30,13 +29,12 @@ interface RentalTenantTakeoverDialogProps {
  * generate-tenant-payments bucht am Zahltag die Warmmiete (monthly_rent + additional_costs),
  * Betriebskosten/Mieterhöhung wie bei den übrigen Festvermietungen.
  * Danach: Angebot converted_at, Anfrage → „erledigt“.
- * Schreibt über useUpdateHouse (Hook-Regel AGENTS.md), nicht direkt.
+ * Schreiben: useTakeOverTenant (dieselbe Stelle wie die automatische Übernahme nach der Unterschrift).
  */
 const RentalTenantTakeoverDialog = ({ open, onOpenChange, offer, guestPhone, contract, onDone }: RentalTenantTakeoverDialogProps) => {
-  const queryClient = useQueryClient();
   const { toast } = useToast();
   const { data: houses = [] } = useHouses();
-  const updateHouse = useUpdateHouse();
+  const uebernahme = useTakeOverTenant();
   const haus = houses.find(h => h.id === offer?.house_id);
   const bisher = haus?.tenant_info as TenantInfo | undefined;
   const belegt = !!bisher?.tenant_name?.trim();
@@ -46,6 +44,7 @@ const RentalTenantTakeoverDialog = ({ open, onOpenChange, offer, guestPhone, con
     monthly_rent: '', additional_costs: '', deposit_amount: '', payment_day: '1', notes: '',
   });
   const [speichert, setSpeichert] = useState(false);
+  const [vertragsExtra, setVertragsExtra] = useState<{ method: TenantInfo['payment_method'] | null; extra: Record<string, string> }>({ method: null, extra: {} });
 
   useEffect(() => {
     if (!open || !offer) return;
@@ -65,23 +64,24 @@ const RentalTenantTakeoverDialog = ({ open, onOpenChange, offer, guestPhone, con
       notes: `Wohnen auf Zeit, Angebot vom ${format(parseISO(offer.created_at), 'dd.MM.yyyy')} angenommen` +
         (offer.utilities_mode === 'flat' ? ' · Nebenkosten als Pauschale' : ' · Nebenkosten als Vorauszahlung'),
     });
-    // Aus dem Mietvertrag (ausgefertigt/unterschrieben): Miete = Positionen „Miete“ + „Zusatz“, NK = „Nebenkosten“
+    // Aus dem Mietvertrag (ausgefertigt/unterschrieben): uebernahmeAusVertrag (lib/rentalContract.ts)
     const v = contract && contract.status !== 'draft' && contract.status !== 'cancelled' ? contract.values : null;
+    setVertragsExtra({ method: null, extra: {} });
     if (v) {
-      const summe = (arten: string[]) => v.positions.filter(p => arten.includes(p.kind))
-        .reduce((s, p) => s + (Number(p.amount) || 0), 0);
+      const u = uebernahmeAusVertrag(v);
+      setVertragsExtra({ method: u.payment_method, extra: u.extra });
       setW(a => ({
         ...a,
-        tenant_name: v.mieter_name || a.tenant_name,
-        tenant_email: v.mieter_email || a.tenant_email,
-        tenant_phone: v.mieter_telefon || a.tenant_phone,
-        contract_start: v.beginn || a.contract_start,
-        contract_end: v.ende ?? '',
-        monthly_rent: String(summe(['rent', 'other'])),
-        additional_costs: String(summe(['utilities'])),
-        deposit_amount: v.kaution || a.deposit_amount,
-        payment_day: v.zahltag ? String(v.zahltag) : a.payment_day,
-        notes: `${a.notes} · Werte laut Mietvertrag`,
+        tenant_name: u.tenant_name || a.tenant_name,
+        tenant_email: u.tenant_email || a.tenant_email,
+        tenant_phone: u.tenant_phone || a.tenant_phone,
+        contract_start: u.contract_start || a.contract_start,
+        contract_end: u.contract_end ?? '',
+        monthly_rent: String(u.monthly_rent),
+        additional_costs: String(u.additional_costs),
+        deposit_amount: u.deposit_amount ? String(u.deposit_amount) : a.deposit_amount,
+        payment_day: u.payment_day ? String(u.payment_day) : a.payment_day,
+        notes: `${a.notes} · ${u.notes}`,
       }));
     }
   }, [open, offer, guestPhone, contract]);
@@ -97,32 +97,16 @@ const RentalTenantTakeoverDialog = ({ open, onOpenChange, offer, guestPhone, con
     }
     setSpeichert(true);
     try {
-      const tenant_info: TenantInfo = {
-        ...(bisher ?? {}),
-        tenant_name: w.tenant_name.trim(),
-        tenant_email: w.tenant_email.trim(),
-        tenant_phone: w.tenant_phone.trim(),
-        contract_start: w.contract_start,
-        contract_end: w.contract_end || null as any,
-        monthly_rent: Number(w.monthly_rent),
-        additional_costs: Number(w.additional_costs) || 0,
-        deposit_amount: Number(w.deposit_amount) || 0,
-        payment_day: tag,
-        payment_method: bisher?.payment_method ?? 'bank_transfer',
-        notes: w.notes.trim(),
-      };
-      await updateHouse.mutateAsync({ id: offer.house_id, rental_type: 'long_term', tenant_info });
-
-      const { data: o, error: e1 } = await (supabase as any).from('rental_offers')
-        .update({ converted_at: new Date().toISOString() }).eq('id', offer.id).select('id');
-      if (e1) throw e1;
-      if (!o || o.length === 0) throw new Error('Angebot nicht aktualisiert (Rechte?)');
-      if (offer.inquiry_id) {
-        const { error: e2 } = await (supabase as any).from('rental_inquiries')
-          .update({ status: 'closed', seen_at: new Date().toISOString() }).eq('id', offer.inquiry_id).select('id');
-        if (e2) console.error('[Als Mieter übernehmen] Anfrage-Status', e2);
-      }
-      ['rental-offers', 'rental-inquiries', 'houses'].forEach(k => queryClient.invalidateQueries({ queryKey: [k] }));
+      await uebernahme.mutateAsync({
+        offer,
+        input: {
+          tenant_name: w.tenant_name, tenant_email: w.tenant_email, tenant_phone: w.tenant_phone,
+          contract_start: w.contract_start, contract_end: w.contract_end || null,
+          monthly_rent: Number(w.monthly_rent), additional_costs: Number(w.additional_costs) || 0,
+          deposit_amount: Number(w.deposit_amount) || 0, payment_day: tag,
+          payment_method: vertragsExtra.method, notes: w.notes, extra: vertragsExtra.extra,
+        },
+      });
       toast({ title: 'Mieter eingetragen', description: `${w.tenant_name} ist jetzt Mieter von ${haus?.name ?? 'dem Haus'}.` });
       onOpenChange(false);
       onDone?.();

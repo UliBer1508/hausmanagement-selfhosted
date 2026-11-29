@@ -13,14 +13,16 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
+import { useHouses } from '@/hooks/useHouses';
 import type { RentalOffer } from '@/hooks/useRentalInquiries';
+import type { TenantInfo } from '@/types';
 import {
   CONTRACT_STATUS_LABEL, uploadContractFile, useContractTemplate, useDocumentLinks, useHouseContractData,
-  useHouseInventoryForContract, useRentalContract, useSaveRentalContract, RentalContract,
+  useHouseInventoryForContract, useRentalContract, useSaveRentalContract, useTakeOverTenant, RentalContract,
 } from '@/hooks/useRentalContracts';
 import {
   ausfuellen, auffaelligeMengen, ContractValues, FilledContract, geld, inventarGruppen, InventoryItem,
-  Position, PositionKind, startWerte, summe, vertragsEnde,
+  laufzeitTermine, Position, PositionKind, startWerte, summe, uebernahmeAusVertrag, vertragsEnde,
 } from '@/lib/rentalContract';
 import { protokollPdf, vertragPdf, PdfInput } from '@/lib/rentalContractPdf';
 import RentalContractDataDialog from './RentalContractDataDialog';
@@ -31,6 +33,8 @@ interface RentalContractDialogProps {
   offer: RentalOffer | null;
   guestPhone?: string | null;
   houseName: string;
+  /** Nach der automatischen Übernahme als Mieter (Unterschrift hochgeladen) */
+  onTakenOver?: () => void;
 }
 
 const dmy = (iso?: string | null) => (iso ? format(parseISO(iso), 'dd.MM.yyyy') : '');
@@ -48,9 +52,11 @@ const herunterladen = (blob: Blob, name: string) => {
  * Vorbelegt aus Angebot, Selbstauskunft und Vertragsdaten des Hauses; alles änderbar.
  * „Ausfertigen“ speichert eine Kopie von Text, Protokoll-Zeilen und Inventar, erzeugt zwei PDFs
  * (Vertrag mit Anhängen, Übergabeprotokoll) und legt sie im OneDrive-Ordner des Angebots ab.
- * Danach: ausdrucken, unterschreiben, Scan hochladen → „unterschrieben“.
+ * Danach: ausdrucken, unterschreiben, Scan hochladen → „unterschrieben“ → der Mieter wird
+ * automatisch beim Haus eingetragen (useTakeOverTenant, Werte aus uebernahmeAusVertrag), außer
+ * dort steht schon ein anderer Mieter — dann bleibt „Als Mieter übernehmen“ im Angebot.
  */
-const RentalContractDialog = ({ open, onOpenChange, offer, guestPhone, houseName }: RentalContractDialogProps) => {
+const RentalContractDialog = ({ open, onOpenChange, offer, guestPhone, houseName, onTakenOver }: RentalContractDialogProps) => {
   const { toast } = useToast();
   const houseId = open && offer ? offer.house_id : null;
   const { data: vorlage, isLoading: l1 } = useContractTemplate(houseId);
@@ -58,6 +64,8 @@ const RentalContractDialog = ({ open, onOpenChange, offer, guestPhone, houseName
   const { data: inventar = [], isLoading: l3 } = useHouseInventoryForContract(houseId);
   const { data: vertrag, isLoading: l4 } = useRentalContract(open && offer ? offer.id : null);
   const sichern = useSaveRentalContract();
+  const uebernahme = useTakeOverTenant();
+  const { data: houses = [] } = useHouses();
   const [w, setW] = useState<ContractValues | null>(null);
   const [bearbeite, setBearbeite] = useState<string | null>(null);
   const [datenOffen, setDatenOffen] = useState(false);
@@ -90,6 +98,7 @@ const RentalContractDialog = ({ open, onOpenChange, offer, guestPhone, houseName
     setW(a => (a ? { ...a, positions: a.positions.map((x, j) => (j === i ? { ...x, ...p } : x)) } : a));
 
   const merkmale = auffaelligeMengen(inventar);
+  const termine = w ? laufzeitTermine(w) : laufzeitTermine({ beginn: '', dauer_monate: '', ende: '' });
   const name = w?.mieter_name || offer.guest_name;
   const kurz = hausdaten?.object_short || houseName;
   const basisName = dateiSauber(`${kurz} - ${name} (${dmy(w?.beginn) || 'ohne Datum'})`);
@@ -200,10 +209,10 @@ const RentalContractDialog = ({ open, onOpenChange, offer, guestPhone, houseName
     setArbeitet('Unterschriebener Vertrag wird abgelegt…');
     try {
       const r = await uploadContractFile(offer, houseName, datei, `Mietvertrag unterschrieben ${basisName}.${endung}`, 'signed');
-      await sichern.mutateAsync({
+      const unterschrieben = await sichern.mutateAsync({
         id: vertrag.id, row: { status: 'signed', signed_at: new Date().toISOString(), signed_document_id: r.documentId },
       });
-      toast({ title: 'Unterschriebener Vertrag abgelegt', description: 'Jetzt kann „Als Mieter übernehmen“ folgen.' });
+      await automatischUebernehmen(unterschrieben);
     } catch (e: any) {
       console.error('[Mietvertrag] unterschrieben', e);
       toast({ title: 'Hochladen fehlgeschlagen', description: e?.message, variant: 'destructive' });
@@ -211,6 +220,40 @@ const RentalContractDialog = ({ open, onOpenChange, offer, guestPhone, houseName
       setArbeitet(null);
       if (dateiRef.current) dateiRef.current.value = '';
     }
+  };
+
+  /**
+   * Nach der Unterschrift: Mieter, Laufzeit, Beträge, Kaution, Zahltag und Zahlungsart beim Haus
+   * eintragen (wie „Als Mieter übernehmen“). Nicht automatisch, wenn schon übernommen oder beim
+   * Haus ein anderer Mieter steht.
+   */
+  const automatischUebernehmen = async (c: RentalContract) => {
+    if (offer.converted_at) {
+      toast({ title: 'Unterschriebener Vertrag abgelegt', description: 'Der Mieter war bereits übernommen.' });
+      return;
+    }
+    const u = uebernahmeAusVertrag(c.values);
+    const bisher = houses.find(h => h.id === offer.house_id)?.tenant_info as TenantInfo | undefined;
+    const anderer = bisher?.tenant_name?.trim() && bisher.tenant_name.trim() !== u.tenant_name;
+    if (anderer || !u.tenant_name || !u.contract_start || !(u.monthly_rent > 0)) {
+      toast({
+        title: 'Unterschriebener Vertrag abgelegt',
+        description: anderer
+          ? `Beim Haus steht noch ${bisher?.tenant_name} als Mieter — bitte im Angebot „Als Mieter übernehmen“ prüfen.`
+          : 'Name, Beginn oder Miete fehlen — bitte im Angebot „Als Mieter übernehmen“.',
+      });
+      return;
+    }
+    setArbeitet('Mieter wird beim Haus eingetragen…');
+    await uebernahme.mutateAsync({
+      offer,
+      input: { ...u, payment_day: u.payment_day ?? hausdaten?.payment_day ?? 3 },
+    });
+    toast({
+      title: 'Vertrag unterschrieben, Mieter eingetragen',
+      description: `${u.tenant_name} ist ab ${dmy(u.contract_start)} Mieter von ${houseName}. Zahlungen und Fristen laufen jetzt im Tab Mieter.`,
+    });
+    onTakenOver?.();
   };
 
   const feld = (k: keyof ContractValues, label: string, typ = 'text', platzhalter = '') => (
@@ -270,7 +313,7 @@ const RentalContractDialog = ({ open, onOpenChange, offer, guestPhone, houseName
                   </Button>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Ausdrucken, zweimal unterschreiben, Scan hier hochladen. Danach im Angebot „Als Mieter übernehmen“.
+                  Ausdrucken, zweimal unterschreiben, Scan hier hochladen. Danach wird der Mieter automatisch beim Haus eingetragen.
                   Energieausweis vor der Unterschrift vorlegen.
                 </p>
               </div>
@@ -320,10 +363,27 @@ const RentalContractDialog = ({ open, onOpenChange, offer, guestPhone, houseName
                     onChange={e => setW(a => (a ? { ...a, dauer_monate: e.target.value, ende: vertragsEnde(a.beginn, parseInt(e.target.value) || null) } : a))} />
                 </div>
                 <div className="flex flex-col justify-end pb-2 text-sm">
-                  <span className="text-xs text-muted-foreground">Mietende</span>
+                  <span className="text-xs text-muted-foreground">Mietende (erste Laufzeit)</span>
                   <span className="font-medium">{w!.ende ? dmy(w!.ende) : 'unbefristet'}</span>
                 </div>
+                <div className="space-y-1">
+                  <Label htmlFor="mv-verl" className="text-xs">Automatische Verlängerung (Monate)</Label>
+                  <Input id="mv-verl" type="number" min={1} value={w!.verlaengerung_monate ?? ''} placeholder="leer = keine"
+                    disabled={gesperrt || !w!.dauer_monate} onChange={e => setze('verlaengerung_monate', e.target.value)} />
+                </div>
+                {termine.verlaengertBis && (
+                  <div className="sm:col-span-2 flex flex-col justify-end pb-2 text-sm">
+                    <span className="text-xs text-muted-foreground">Einmalige Verlängerung, wenn niemand absagt</span>
+                    <span className="font-medium">
+                      bis {dmy(termine.verlaengertBis)} · Absage bis {dmy(termine.absageBis)} · Indexanpassung {dmy(termine.indexTermin)}
+                    </span>
+                  </div>
+                )}
               </div>
+              <label className="flex items-center gap-2 text-sm">
+                <Switch checked={!!w!.barzahlung} disabled={gesperrt} onCheckedChange={c => setze('barzahlung', c)} />
+                Miete bar gegen Quittung (Überweisung bleibt zulässig)
+              </label>
             </section>
 
             <section className="space-y-2">

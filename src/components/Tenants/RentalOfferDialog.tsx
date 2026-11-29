@@ -240,7 +240,7 @@ const RentalOfferDialog = ({ open, onOpenChange, inquiry, houseName }: RentalOff
               <p className="flex flex-wrap items-center gap-2 text-sm rounded-lg border p-2.5">
                 <FileSignature className="h-4 w-4 text-primary" />
                 Mietvertrag: <strong>{vertrag ? CONTRACT_STATUS_LABEL[vertrag.status] : "noch nicht erstellt"}</strong>
-                {vertrag?.status !== "signed" && <span className="text-xs text-muted-foreground">— erst nach der Unterschrift „Als Mieter übernehmen“.</span>}
+                {vertrag?.status !== "signed" && <span className="text-xs text-muted-foreground">— nach dem Hochladen der Unterschrift wird der Mieter automatisch eingetragen.</span>}
               </p>
             )}
 
@@ -375,6 +375,7 @@ const RentalOfferDialog = ({ open, onOpenChange, inquiry, houseName }: RentalOff
         offer={angebot}
         guestPhone={inquiry.guest_phone}
         houseName={houseName}
+        onTakenOver={() => setAngebot(a => (a ? { ...a, converted_at: new Date().toISOString() } : a))}
       />
     </Dialog>
   );
