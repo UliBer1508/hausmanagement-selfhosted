@@ -401,6 +401,10 @@ aus `weekly_pricing` und AirROI-Regionaldaten aus `market_data_cache`,
   - `lib/rentalContract.ts` — Platzhalter `{{…}}` einsetzen, „fehlt“-Liste, Inventar gruppieren.
   - `lib/rentalContractPdf.ts` — PDF (jsPDF + autotable), zweispaltig DE/EN wie Ulis Kurzfassung.
   - „Als Mieter übernehmen“ nimmt Laufzeit/Beträge/Kaution/Zahltag aus dem Vertrag (wenn ausgefertigt).
+  - **Paket D2 (29.11.2026, SQL 76):** eigene Vorlage Haus 316; Werte `verlaengerung_monate`/`barzahlung`,
+    Termine aus `laufzeitTermine()`; nach „Unterschriebenen Vertrag hochladen“ wird der Mieter
+    **automatisch** eingetragen (`useTakeOverTenant` + `uebernahmeAusVertrag`, EINE Stelle auch für
+    `RentalTenantTakeoverDialog`). Tests: `src/test/rentalContractTerms.test.ts`.
   - **Doppelgänger-Warnung:** NICHT `TenantContracts.tsx` (Sub-Tab „Verträge“ = Vertragsdaten
     bestehender Mieter aus `houses.tenant_info`, kein Dokument). `putInChunks` ist jetzt aus
     `useDocuments.ts` exportiert (gleicher Upload wie Dokumentenverwaltung).

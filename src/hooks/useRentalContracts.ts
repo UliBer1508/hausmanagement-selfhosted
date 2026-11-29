@@ -1,6 +1,8 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { onedrive, putInChunks } from '@/hooks/useDocuments';
+import { useUpdateHouse } from '@/hooks/useHouses';
+import type { TenantInfo } from '@/types';
 import type { RentalOffer } from '@/hooks/useRentalInquiries';
 import type {
   ContractTemplateContent, ContractValues, HouseContractData, InventoryItem, ProtocolRow, BiText, FilledContract,
@@ -178,6 +180,70 @@ export const useRentalDeal = (houseId: string | null, enabled = true) =>
       return { stage, offer, contract };
     },
   });
+
+/** Eingaben für „Als Mieter übernehmen“ (Dialog oder automatisch nach der Unterschrift). */
+export interface TakeoverInput {
+  tenant_name: string; tenant_email: string; tenant_phone: string;
+  contract_start: string; contract_end: string | null;
+  monthly_rent: number; additional_costs: number; deposit_amount: number;
+  payment_day: number;
+  /** null = bisherige Zahlungsart des Hauses behalten (sonst Überweisung) */
+  payment_method: TenantInfo['payment_method'] | null;
+  notes: string;
+  /** Zusatzfelder in tenant_info (z. B. Absagefrist Verlängerung, Indexanpassung) */
+  extra?: Record<string, string>;
+}
+
+/**
+ * „Als Mieter übernehmen“ (SQL 73) — EINE Stelle für den Dialog RentalTenantTakeoverDialog und
+ * die automatische Übernahme nach dem Hochladen des unterschriebenen Vertrags (29.11.2026):
+ * houses.tenant_info (über useUpdateHouse, Hook-Regel AGENTS.md) + rental_type 'long_term',
+ * Angebot converted_at, Anfrage → „closed“. Bestehende tenant_info-Felder bleiben erhalten,
+ * soweit sie nicht überschrieben werden.
+ */
+export const useTakeOverTenant = () => {
+  const queryClient = useQueryClient();
+  const updateHouse = useUpdateHouse();
+  return useMutation({
+    mutationFn: async ({ offer, input }: { offer: Pick<RentalOffer, 'id' | 'house_id' | 'inquiry_id'>; input: TakeoverInput }) => {
+      const { data: haus, error: e0 } = await supabase.from('houses').select('tenant_info').eq('id', offer.house_id).maybeSingle();
+      if (e0) throw e0;
+      const bisher = (haus?.tenant_info ?? {}) as TenantInfo;
+      const tenant_info: TenantInfo = {
+        ...bisher,
+        ...(input.extra ?? {}),
+        tenant_name: input.tenant_name.trim(),
+        tenant_email: input.tenant_email.trim(),
+        tenant_phone: input.tenant_phone.trim(),
+        contract_start: input.contract_start,
+        contract_end: (input.contract_end || null) as unknown as string,
+        monthly_rent: input.monthly_rent,
+        additional_costs: input.additional_costs || 0,
+        deposit_amount: input.deposit_amount || 0,
+        payment_day: input.payment_day,
+        payment_method: input.payment_method ?? bisher.payment_method ?? 'bank_transfer',
+        notes: input.notes.trim(),
+      };
+      await updateHouse.mutateAsync({ id: offer.house_id, rental_type: 'long_term', tenant_info });
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Tabelle nicht in types.ts
+      const { data: o, error: e1 } = await (supabase as any).from('rental_offers')
+        .update({ converted_at: new Date().toISOString() }).eq('id', offer.id).select('id');
+      if (e1) throw e1;
+      if (!o || o.length === 0) throw new Error('Angebot nicht aktualisiert (Rechte?)');
+      if (offer.inquiry_id) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Tabelle nicht in types.ts
+        const { error: e2 } = await (supabase as any).from('rental_inquiries')
+          .update({ status: 'closed', seen_at: new Date().toISOString() }).eq('id', offer.inquiry_id).select('id');
+        if (e2) console.error('[Als Mieter übernehmen] Anfrage-Status', e2);
+      }
+      return tenant_info;
+    },
+    onSuccess: () => {
+      ['rental-offers', 'rental-inquiries', 'houses'].forEach(k => queryClient.invalidateQueries({ queryKey: [k] }));
+    },
+  });
+};
 
 export type ContractFileKind = 'contract' | 'protocol' | 'signed';
 const ART_TEXT: Record<ContractFileKind, string> = {

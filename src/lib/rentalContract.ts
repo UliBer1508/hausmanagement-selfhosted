@@ -1,4 +1,5 @@
-import { addMonths, format, parseISO, subDays } from 'date-fns';
+import { addDays, addMonths, endOfMonth, format, parseISO, subDays, subMonths } from 'date-fns';
+import { de as deLocale, enGB } from 'date-fns/locale';
 
 /**
  * Mietvertrag „Wohnen auf Zeit“ (Paket D, SQL 74): Platzhalter einsetzen, fehlende Angaben finden,
@@ -9,6 +10,11 @@ import { addMonths, format, parseISO, subDays } from 'date-fns';
  * `schluessel_de` bzw. `schluessel_en` gesucht, dann `schluessel`. Ein Absatz mit `when` erscheint
  * nur, wenn der Wert gesetzt ist („!schluessel“ = nur wenn NICHT gesetzt).
  * Fehlt ein Wert, steht im Text „[Bezeichnung]“ und die Bezeichnung landet in der Liste „fehlt“.
+ *
+ * Bausteine (29.11.2026, Vorlage Haus 316, SQL 76): einmalige automatische Verlängerung
+ * (`verlaengerung_monate`), Wertsicherung nach Index (Termine aus Beginn/Laufzeit berechnet),
+ * Barzahlung gegen Quittung (`barzahlung`). Termine rechnet `laufzeitTermine()` — EINE Stelle für
+ * Vertragstext und „Als Mieter übernehmen“.
  */
 
 export type Lang = 'de' | 'en';
@@ -80,6 +86,48 @@ export interface ContractValues {
   overrides: Record<string, BiText>;
   /** Zahltag beim Ausfertigen aus den Vertragsdaten übernommen (für „Als Mieter übernehmen“) */
   zahltag?: number;
+  /** Einmalige automatische Verlängerung um so viele Monate ('' / fehlt = keine) */
+  verlaengerung_monate?: string;
+  /** Miete bar gegen Quittung (Überweisung bleibt zulässig) */
+  barzahlung?: boolean;
+}
+
+export interface LaufzeitTermine {
+  /** Ende der ersten Laufzeit (= ende) */
+  ersteEnde: string;
+  /** Ende nach der Verlängerung ('' ohne Verlängerung) */
+  verlaengertBis: string;
+  /** Letzter Tag (Zugang), um die Verlängerung abzulehnen: Monatsende 3 Monate vor ersteEnde */
+  absageBis: string;
+  /** Spätestes Vertragsende (verlängert oder erste Laufzeit) */
+  spaetestensEnde: string;
+  /** Indexanpassung zum Beginn der Verlängerung ('' ohne Verlängerung) */
+  indexTermin: string;
+  /** Monat der Ausgangsindexzahl (3 Monate vor Beginn) und Vergleichsmonat (+ Laufzeit) */
+  indexBasis: string;
+  indexVergleich: string;
+}
+
+/** Termine aus Beginn, Laufzeit und Verlängerung (alle ISO yyyy-MM-dd, leer wenn nicht bestimmbar). */
+export function laufzeitTermine(v: Pick<ContractValues, 'beginn' | 'dauer_monate' | 'ende' | 'verlaengerung_monate'>): LaufzeitTermine {
+  const monate = parseInt(v.dauer_monate) || 0;
+  const verl = parseInt(v.verlaengerung_monate ?? '') || 0;
+  const ersteEnde = v.ende || vertragsEnde(v.beginn, monate || null);
+  const leer = { ersteEnde, verlaengertBis: '', absageBis: '', spaetestensEnde: ersteEnde, indexTermin: '', indexBasis: '', indexVergleich: '' };
+  if (!v.beginn || !monate || !ersteEnde) return leer;
+  const iso = (d: Date) => format(d, 'yyyy-MM-dd');
+  const basis = subMonths(parseISO(v.beginn), 3);
+  if (!verl) return { ...leer, indexBasis: iso(basis) };
+  const verlaengertBis = vertragsEnde(v.beginn, monate + verl);
+  return {
+    ersteEnde,
+    verlaengertBis,
+    absageBis: iso(endOfMonth(subMonths(parseISO(ersteEnde), 3))),
+    spaetestensEnde: verlaengertBis,
+    indexTermin: iso(addDays(parseISO(ersteEnde), 1)),
+    indexBasis: iso(basis),
+    indexVergleich: iso(addMonths(basis, monate)),
+  };
 }
 
 export interface OfferLike {
@@ -121,6 +169,50 @@ export function startWerte(offer: OfferLike, app: ApplicationLike | null, phone:
   };
 }
 
+/**
+ * „Als Mieter übernehmen“ aus einem ausgefertigten/unterschriebenen Vertrag: welche Werte in
+ * houses.tenant_info landen. Miete = Positionen „Miete“ + „Zusatz“ (Kaltmiete inkl. Garage),
+ * Nebenkosten = Positionen „Nebenkosten“. Vertragsende = spätestes Ende (bei automatischer
+ * Verlängerung das Ende danach — so bucht generate-tenant-payments weiter, bis jemand absagt).
+ * Zusatzfelder für Fristen (Etappe 2): erste Laufzeit, Absagefrist, Indexanpassung.
+ */
+export interface TakeoverValues {
+  tenant_name: string; tenant_email: string; tenant_phone: string;
+  contract_start: string; contract_end: string;
+  monthly_rent: number; additional_costs: number; deposit_amount: number;
+  payment_day: number | null; payment_method: 'cash' | null;
+  notes: string;
+  extra: Record<string, string>;
+}
+
+export function uebernahmeAusVertrag(v: ContractValues): TakeoverValues {
+  const summeArt = (arten: PositionKind[]) =>
+    v.positions.filter(p => arten.includes(p.kind)).reduce((s, p) => s + (Number(p.amount) || 0), 0);
+  const t = laufzeitTermine(v);
+  const extra: Record<string, string> = {};
+  const hinweise: string[] = ['Werte laut Mietvertrag'];
+  if (t.verlaengertBis) {
+    extra.contract_first_term_end = t.ersteEnde;
+    extra.contract_extension_notice_by = t.absageBis;
+    extra.rent_index_review_on = t.indexTermin;
+    extra.rent_index_base_month = t.indexBasis.slice(0, 7);
+    hinweise.push(
+      `erste Laufzeit bis ${datum(t.ersteEnde)}, verlängert sich automatisch bis ${datum(t.verlaengertBis)}, ` +
+      `Absage bis ${datum(t.absageBis)}`,
+    );
+  }
+  if (v.barzahlung) hinweise.push('Miete bar gegen Quittung');
+  const kaution = Number(v.kaution) || 0;
+  return {
+    tenant_name: v.mieter_name.trim(), tenant_email: v.mieter_email.trim(), tenant_phone: v.mieter_telefon.trim(),
+    contract_start: v.beginn, contract_end: t.spaetestensEnde,
+    monthly_rent: summeArt(['rent', 'other']), additional_costs: summeArt(['utilities']), deposit_amount: kaution,
+    payment_day: v.zahltag ?? null, payment_method: v.barzahlung ? 'cash' : null,
+    notes: hinweise.join(' · '),
+    extra,
+  };
+}
+
 /* ------------------------------------------------------------------ Formatierung */
 
 export const geld = (n: number | string | null | undefined, lang: Lang) => {
@@ -131,6 +223,8 @@ export const geld = (n: number | string | null | undefined, lang: Lang) => {
     : `EUR ${new Intl.NumberFormat('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(z)}`;
 };
 const datum = (iso: string | null | undefined) => (iso ? format(parseISO(iso), 'dd.MM.yyyy') : '');
+const monatJahr = (iso: string, lang: Lang) =>
+  (iso ? format(parseISO(iso), 'MMMM yyyy', { locale: lang === 'de' ? deLocale : enGB }) : '');
 const zahl = (n: number | null | undefined, lang: Lang) =>
   n === null || n === undefined ? '' : new Intl.NumberFormat(lang === 'de' ? 'de-DE' : 'en-GB').format(Number(n));
 
@@ -150,12 +244,17 @@ export const PLATZHALTER_LABEL: Record<string, string> = {
   kleinreparatur_jahr: 'Kleinreparatur pro Jahr', hausregeln: 'Hausregeln', winterdienst: 'Winterdienst',
   energie_hwb: 'Energieausweis HWB', energie_fgee: 'Energieausweis fGEE', energie_klasse: 'Energieklasse',
   energie_datum: 'Energieausweis Datum', laufzeit_titel: 'Laufzeit',
+  verlaengerung_monate: 'Verlängerung (Monate)', verlaengert_bis: 'Ende nach Verlängerung',
+  verlaengerung_absage_bis: 'Frist Absage Verlängerung', spaetestens_ende: 'Spätestes Vertragsende',
+  index_basis: 'Index-Ausgangsmonat', index_vergleich: 'Index-Vergleichsmonat', index_termin: 'Termin Indexanpassung',
 };
 
 /** Alle Werte, die in der Vorlage vorkommen können — je Sprache schon formatiert. */
 export function platzhalterWerte(v: ContractValues, h: HouseContractData | null): Record<string, string> {
   const hd = h ?? LEERE_HAUSDATEN('');
   const monate = parseInt(v.dauer_monate) || 0;
+  const verl = monate ? parseInt(v.verlaengerung_monate ?? '') || 0 : 0;
+  const t = laufzeitTermine(v);
   const r: Record<string, string> = {
     vermieter_name: hd.landlord_name ?? '', vermieter_anschrift: hd.landlord_address ?? '',
     vermieter_email: hd.landlord_email ?? '', vermieter_telefon: hd.landlord_phone ?? '',
@@ -168,8 +267,19 @@ export function platzhalterWerte(v: ContractValues, h: HouseContractData | null)
     objekt_kurz: hd.object_short ?? '', objekt_titel: hd.object_title ?? '',
     beginn: datum(v.beginn), ende: datum(v.ende), dauer_monate: monate ? String(monate) : '',
     befristet: monate ? 'ja' : '',
-    laufzeit_titel_de: monate ? `Befristet auf ${monate} Monate` : 'Unbefristet',
-    laufzeit_titel_en: monate ? `Fixed term of ${monate} months` : 'Indefinite term',
+    laufzeit_titel_de: !monate ? 'Unbefristet'
+      : verl ? `Befristet: ${monate} Monate mit einmaliger automatischer Verlängerung, höchstens ${monate + verl} Monate`
+      : `Befristet auf ${monate} Monate`,
+    laufzeit_titel_en: !monate ? 'Indefinite term'
+      : verl ? `Fixed term: ${monate} months with one automatic extension, maximum ${monate + verl} months`
+      : `Fixed term of ${monate} months`,
+    verlaengerung: verl ? 'ja' : '',
+    verlaengerung_monate: verl ? String(verl) : '',
+    verlaengert_bis: datum(t.verlaengertBis), verlaengerung_absage_bis: datum(t.absageBis),
+    spaetestens_ende: datum(t.spaetestensEnde), index_termin: datum(t.indexTermin),
+    index_basis_de: monatJahr(t.indexBasis, 'de'), index_basis_en: monatJahr(t.indexBasis, 'en'),
+    index_vergleich_de: monatJahr(t.indexVergleich, 'de'), index_vergleich_en: monatJahr(t.indexVergleich, 'en'),
+    barzahlung: v.barzahlung ? 'ja' : '',
     kuendigung_ab_monate: String(hd.notice_after_months ?? ''), kuendigung_frist_monate: String(hd.notice_period_months ?? ''),
     mrg_hinweis_de: hd.mrg_note_de ?? '', mrg_hinweis_en: hd.mrg_note_en ?? '',
     gemeinde_de: hd.municipality_de ?? '', gemeinde_en: hd.municipality_en ?? '',

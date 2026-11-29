@@ -219,6 +219,36 @@ nachgebildete Supabase-API: Vertragsdaten ausfüllen → keine offenen Angaben �
 Miete 2.880 (Grundmiete + Garage), NK 100, Kaution 8.940, Zahltag 3; Handy-Ansicht 390 px; keine
 JS-Fehler. **Nicht live getestet** (Anmeldung nötig).
 
+## Paket D2 (29.11.2026, SQL 76): Vorlage Haus 316, Verlängerung, Index, bar — Übernahme automatisch
+
+Anlass: Vertrag Venedigersiedlung 316 mit Jaroslav (mündlich vereinbart 28.11.2026) wurde außerhalb
+der App als Word-Datei erstellt; die Daten standen nicht im System. Ab jetzt entsteht der Vertrag in
+der App und **nach dem Hochladen des unterschriebenen Scans ist der Mieter automatisch eingetragen**.
+
+- **Eigene Vorlage für Haus 316** (`supabase/SQL/76_mietvertrag_vorlage_316.sql`, house_id 316).
+  Standardvorlage unverändert. Inhalt = Vertrag „DE-EN v2“: § 2 einmalige automatische Verlängerung
+  mit Absagefrist und Höchstdauer, § 5 Wertsicherung VPI 2020 zum Beginn der Verlängerung,
+  § 6/§ 7 Barzahlung gegen Quittung und Kaution bar (sonst Überweisung), jährliche Abrechnung,
+  Winterdienst, § 9 Räumungsvergleich. Keine Personendaten in der Datei.
+- **Neue Werte** in `rental_contracts.values` (`lib/rentalContract.ts`): `verlaengerung_monate`,
+  `barzahlung`. Termine rechnet `laufzeitTermine()` — EINE Stelle für Text und Übernahme:
+  Ende nach Verlängerung, Absagefrist (Monatsende 3 Monate vor Ende der ersten Laufzeit),
+  Indexanpassung (Tag nach der ersten Laufzeit), Ausgangsmonat Index (3 Monate vor Beginn),
+  Vergleichsmonat (+ Laufzeit). Platzhalter: `verlaengert_bis`, `verlaengerung_absage_bis`,
+  `spaetestens_ende`, `index_basis`, `index_vergleich`, `index_termin`; `when`: `verlaengerung`, `barzahlung`.
+- **Automatische Übernahme**: `RentalContractDialog` → „Unterschriebenen Vertrag hochladen“ →
+  Status `signed` → `useTakeOverTenant` (hooks/useRentalContracts.ts) mit `uebernahmeAusVertrag()`.
+  Kaltmiete = Positionen „Miete“ + „Zusatz“ (inkl. Garage), Nebenkosten = Positionen „Nebenkosten“,
+  Vertragsende = **spätestes** Ende (bei Verlängerung das Ende danach — die Monatsbuchung läuft
+  weiter, bis abgesagt wird), Zahlungsart `cash` bei Barzahlung, Zusatzfelder in `tenant_info`:
+  `contract_first_term_end`, `contract_extension_notice_by`, `rent_index_review_on`,
+  `rent_index_base_month` (für die Fristen-Anzeige, Etappe 2). Nicht automatisch, wenn beim Haus
+  schon ein anderer Mieter steht oder Name/Beginn/Miete fehlen — dann Knopf „Als Mieter übernehmen“.
+  Der Dialog `RentalTenantTakeoverDialog` schreibt über denselben Hook.
+- Mieter, die nicht über die Website kommen: Anfrage mit `source = 'manuell'` (für 316 am 29.11.2026
+  direkt in der Datenbank angelegt, mit angenommenem Angebot und Vertragsentwurf). Ein Knopf
+  „Interessent von Hand anlegen“ fehlt noch.
+
 ## Offen
 
 1. **Max** lesend: Werkzeug „Mietinteressenten“ (ohne Preise, ohne Annehmen).
