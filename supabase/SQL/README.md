@@ -172,3 +172,12 @@ mit eingetragenem Mieter — für „Zur Zeit vermietet“ auf der Website), Spa
 (`inquiry`/`waitlist`) und `interested_house_ids`; `move_in` nur bei Vormerkungen leer erlaubt. Keine neuen Trigger —
 `rental_inquiry_notify` schickt auch für Vormerkungen eine Mail (eigener Betreff in `rental-portal`).
 Details: `docs/Konzept-Wohnen-auf-Zeit.md`.
+
+## Website-Kalender — `public_availability` (SQL 78, 29.11.2026)
+
+Die View `public_availability` (nur `house_id`, `check_in`, `check_out`, `status` der Buchungen
+`confirmed`/`checked_in`) liefert die Belegung für den Kalender auf steinbockchalets.com (anon-Key).
+Sie läuft **bewusst mit Eigentümerrechten** (`security_invoker = false`), weil `bookings` für anon
+gesperrt ist (Gastdaten). anon/authenticated haben auf der View nur `SELECT`.
+**Nicht auf `security_invoker = true` zurückstellen**, auch wenn der Supabase-Advisor
+„Security Definer View“ meldet — sonst ist der Website-Kalender leer (so geschehen bis 29.11.2026).
