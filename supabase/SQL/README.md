@@ -167,4 +167,8 @@ SQL 74 (Paket D, Mietvertrag): Tabellen `rental_contract_templates` (Vorlage DE/
 Platzhaltern, Startinhalt = Ulis Kurzfassung), `rental_contract_house_data` (Vertragsdaten je Haus,
 Startwerte Venediger; Wald nur Adresse/Gemeinde), `rental_contracts` (ein aktiver Vertrag je
 Angebot). Nur Admin, anon ohne Rechte. Keine Trigger außer `updated_at`.
+SQL 77 (29.11.2026, Warteliste): Funktion `get_rented_houses()` (security definer, anon EXECUTE, nur Haus-IDs
+mit eingetragenem Mieter — für „Zur Zeit vermietet“ auf der Website), Spalten `rental_inquiries.kind`
+(`inquiry`/`waitlist`) und `interested_house_ids`; `move_in` nur bei Vormerkungen leer erlaubt. Keine neuen Trigger —
+`rental_inquiry_notify` schickt auch für Vormerkungen eine Mail (eigener Betreff in `rental-portal`).
 Details: `docs/Konzept-Wohnen-auf-Zeit.md`.

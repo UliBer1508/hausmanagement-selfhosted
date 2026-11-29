@@ -10,13 +10,18 @@ import { useToast } from '@/hooks/use-toast';
 
 export type RentalInquiryStatus = 'new' | 'contacted' | 'viewing' | 'offer' | 'rejected' | 'closed';
 
+/** Art des Eintrags (SQL 77). Vor SQL 77 fehlt die Spalte → wie 'inquiry' behandeln. */
+export type RentalInquiryKind = 'inquiry' | 'waitlist';
+export const istVormerkung = (a: { kind?: string | null }) => a.kind === 'waitlist';
+
 export interface RentalInquiry {
   id: string;
   house_id: string;
   guest_name: string;
   guest_email: string;
   guest_phone: string;
-  move_in: string;
+  /** Bei einer Vormerkung (kind = 'waitlist') freiwillig → null. */
+  move_in: string | null;
   duration_months: number | null;
   persons: number;
   purpose: 'work' | 'home_office' | 'other' | null;
@@ -30,6 +35,10 @@ export interface RentalInquiry {
   seen_at: string | null;
   admin_note: string | null;
   created_at: string;
+  /** SQL 77: 'inquiry' = Mietanfrage, 'waitlist' = Vormerkung für ein vermietetes Haus. */
+  kind: RentalInquiryKind;
+  /** SQL 77: weitere Häuser (houses.id), für die sich der Interessent auch interessiert. */
+  interested_house_ids: string[] | null;
   houses?: { id: string; name: string } | null;
 }
 

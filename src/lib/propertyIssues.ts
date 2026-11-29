@@ -57,6 +57,8 @@ export interface StatusInquiry {
   status: string;
   move_in: string | null;
   seen_at: string | null;
+  /** SQL 77: 'waitlist' = Vormerkung für ein vermietetes Haus (fehlt vor SQL 77 → Anfrage). */
+  kind?: string | null;
 }
 
 export interface StatusLegalCase {
@@ -188,7 +190,9 @@ export const buildPropertyIssues = (input: PropertyIssueInput): PropertyStatusRe
     }
 
     // 4. Leer stehend / offene Mietanfragen
-    const open = inquiries.filter(q => OPEN_INQUIRY.includes(q.status));
+    // Vormerkungen (Warteliste, SQL 77) sind keine Anfragen zum Leerstand — eigene Zeile unten.
+    const open = inquiries.filter(q => OPEN_INQUIRY.includes(q.status) && q.kind !== 'waitlist');
+    const waitlist = inquiries.filter(q => OPEN_INQUIRY.includes(q.status) && q.kind === 'waitlist').length;
     const unseen = open.filter(q => q.status === 'new' && !q.seen_at).length;
     const moveIns = open.map(q => q.move_in).filter((d): d is string => !!d).sort();
     const inquiryText = open.length > 0
@@ -209,6 +213,15 @@ export const buildPropertyIssues = (input: PropertyIssueInput): PropertyStatusRe
         level: 'info',
         title: 'Mietanfragen',
         detail: inquiryText,
+        target: { activeTab: 'Mieter', tenantSubTab: 'interessenten' },
+      });
+    }
+    if (waitlist > 0) {
+      issues.push({
+        key: 'waitlist',
+        level: 'info',
+        title: 'Warteliste',
+        detail: `${waitlist} ${waitlist === 1 ? 'Vormerkung' : 'Vormerkungen'} von der Website`,
         target: { activeTab: 'Mieter', tenantSubTab: 'interessenten' },
       });
     }

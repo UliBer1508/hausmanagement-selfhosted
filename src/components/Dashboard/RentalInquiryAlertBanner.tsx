@@ -3,6 +3,7 @@ import { KeyRound, Check, ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   useRentalInquiries, useRentalOffers, useUpdateRentalInquiry, useMarkOfferResponseSeen, OFFER_STATUS_LABEL,
+  istVormerkung,
 } from '@/hooks/useRentalInquiries';
 
 /**
@@ -41,8 +42,10 @@ const RentalInquiryAlertBanner = () => {
         {neu.map(a => (
           <li key={a.id} className="flex flex-wrap items-center justify-between gap-2">
             <span>
-              <strong>{a.guest_name}</strong> · {a.houses?.name ?? '—'} · Einzug {new Date(a.move_in).toLocaleDateString('de-DE')} ·{' '}
-              {a.duration_months ? `${a.duration_months} Monate` : 'Dauer offen'}
+              <strong>{a.guest_name}</strong> · {a.houses?.name ?? '—'} ·{' '}
+              {istVormerkung(a)
+                ? `Warteliste${a.move_in ? ` · frühestens ${new Date(a.move_in).toLocaleDateString('de-DE')}` : ''}`
+                : `Einzug ${a.move_in ? new Date(a.move_in).toLocaleDateString('de-DE') : '—'} · ${a.duration_months ? `${a.duration_months} Monate` : 'Dauer offen'}`}
             </span>
             <Button size="sm" variant="ghost"
               onClick={() => update.mutate({ id: a.id, changes: { seen_at: new Date().toISOString() } })}>

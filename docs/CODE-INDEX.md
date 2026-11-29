@@ -363,7 +363,7 @@ aus `weekly_pricing` und AirROI-Regionaldaten aus `market_data_cache`,
 | payments | `TenantPayments.tsx` (+ `CreatePaymentDialog`, `EditPaymentDialog`, `MonthlyPaymentTimeline`) |
 | utilities | Nebenkosten: `UtilityCostsPanel` → `UtilityCostSettings`, `UtilityCostEntry`, `UtilityStatementGenerator` (+ `ExcelUtilityImport`) |
 | analytics | `TenantAnalytics.tsx` (+ `OverallPerformance`, `ObjectPerformanceCard`) |
-| interessenten | `RentalInquiries.tsx` (+ `RentalOfferDialog` → `RentalApplicationPanel`, `RentalContractDialog`, `RentalTenantTakeoverDialog`; `RentalCalculationDialog`, `RentalContractDataDialog`) — Mietanfragen „Wohnen auf Zeit“ von der Website (18.11.2026) |
+| interessenten | `RentalInquiries.tsx` (+ `RentalOfferDialog` → `RentalApplicationPanel`, `RentalContractDialog`, `RentalTenantTakeoverDialog`; `RentalCalculationDialog`, `RentalContractDataDialog`) — Mietanfragen „Wohnen auf Zeit“ von der Website (18.11.2026); seit 29.11.2026 auch Vormerkungen (Filter „Warteliste“, SQL 77) |
 
 > Nebenkosten-Abrechnungs-PDF: `lib/utilityStatementPdf.ts`.
 
@@ -376,7 +376,11 @@ aus `weekly_pricing` und AirROI-Regionaldaten aus `market_data_cache`,
   `BookingInquiryAlertBanner` — das sind Urlaubsanfragen, aus denen beim Annehmen eine Buchung
   wird. Mietanfragen erzeugen keine Buchung; Max hat dafür (noch) kein Werkzeug und darf sie
   weder annehmen noch Preise nennen.
-- Hook: `hooks/useRentalInquiries.ts` (Listen, Status, „gesehen“, Status-Texte, `rentalOfferLink`).
+- Hook: `hooks/useRentalInquiries.ts` (Listen, Status, „gesehen“, Status-Texte, `rentalOfferLink`, `istVormerkung`).
+- **Warteliste (29.11.2026, SQL 77):** `rental_inquiries.kind = 'waitlist'` = Vormerkung von der Website für ein
+  Haus mit eingetragenem Mieter; `interested_house_ids` = „Interesse auch an …“. Die Website fragt über
+  `get_rented_houses()` (nur IDs) ab, welches Haus vermietet ist. In `lib/propertyIssues.ts` eigene Zeile
+  „Warteliste“ (zählt nicht als Mietanfrage).
 - Rechenweg Kalkulation: `lib/rentalCalc.ts` (`berechnen()`); Dialog zeigt zum Vergleich
   Betriebskosten des letzten Jahres (`utility_costs`) und die letzte Marktmieten-Analyse.
 - Angebot: Entwurf → „Freigeben“ (Link `steinbockchalets.com/angebot/<token>` wird kopiert,

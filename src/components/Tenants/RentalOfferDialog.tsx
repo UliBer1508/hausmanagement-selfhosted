@@ -99,7 +99,7 @@ const RentalOfferDialog = ({ open, onOpenChange, inquiry, houseName }: RentalOff
           rent_month: e.grundmieteMonat ? String(e.grundmieteMonat) : "",
           utilities_month: String(e.nebenkostenMonat), utilities_mode: k.utilities_mode,
           deposit: String(e.kaution), final_cleaning_fee: String(k.final_cleaning_fee),
-          move_in: inquiry.move_in,
+          move_in: inquiry.move_in ?? "", // Vormerkung (SQL 77): Einzug kann fehlen
           duration_months: inquiry.duration_months ? String(inquiry.duration_months) : "",
           valid_until: format(addDays(new Date(), 14), "yyyy-MM-dd"),
           conditions_de: VORLAGE_DE, conditions_en: VORLAGE_EN,
@@ -214,7 +214,7 @@ const RentalOfferDialog = ({ open, onOpenChange, inquiry, houseName }: RentalOff
         <DialogHeader>
           <DialogTitle>Angebot — {inquiry.guest_name}</DialogTitle>
           <DialogDescription>
-            {houseName} · Einzug gewünscht {format(parseISO(inquiry.move_in), "dd.MM.yyyy")} ·{" "}
+            {houseName} · Einzug gewünscht {inquiry.move_in ? format(parseISO(inquiry.move_in), "dd.MM.yyyy") : "offen"} ·{" "}
             {inquiry.duration_months ? `${inquiry.duration_months} Monate` : "Dauer offen"}
             {angebot && <> · <strong>{OFFER_STATUS_LABEL[angebot.status]}</strong></>}
           </DialogDescription>

@@ -86,6 +86,17 @@ describe('buildPropertyIssues', () => {
     expect(r.issues[0].detail).toContain('01.12.2026');
   });
 
+  it('Vormerkung (Warteliste) zählt nicht als Anfrage, eigene Zeile', () => {
+    const r = buildPropertyIssues(base({
+      inquiries: [
+        { house_id: 'h1', status: 'new', move_in: null, seen_at: null, kind: 'waitlist' },
+        { house_id: 'h1', status: 'contacted', move_in: null, seen_at: null, kind: 'waitlist' },
+      ],
+    }));
+    expect(r.issues.find(x => x.key === 'inquiries')).toBeUndefined();
+    expect(r.issues.find(x => x.key === 'waitlist')?.detail).toBe('2 Vormerkungen von der Website');
+  });
+
   it('gültige Miete berücksichtigt Mietänderungen', () => {
     const r = buildPropertyIssues(base({
       rentChanges: [{ id: 'c1', house_id: 'h1', effective_date: '2026-01-01', new_rent: 1100, new_additional_costs: 250 }],

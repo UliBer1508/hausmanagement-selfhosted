@@ -147,6 +147,28 @@ serve(async (req) => {
       if (kind === "inquiry") {
         const { data: a } = await sb.from("rental_inquiries").select("*, houses(name)").eq("id", id).maybeSingle();
         if (!a || a.notified_at) return json({ skipped: true });
+        // SQL 77: Vormerkung (Warteliste) für ein vermietetes Haus — eigener Betreff, weniger Felder.
+        if (a.kind === "waitlist") {
+          const { data: weitere } = a.interested_house_ids?.length
+            ? await sb.from("houses").select("name").in("id", a.interested_house_ids)
+            : { data: [] as { name: string }[] };
+          await mail(sb, `Neue Vormerkung (Warteliste) – ${a.houses?.name ?? ""}`, [
+            `Neue Vormerkung über steinbockchalets.com (das Haus ist zur Zeit vermietet)`,
+            ``,
+            `Haus: ${a.houses?.name ?? "–"}`,
+            `Name: ${a.guest_name}`,
+            `E-Mail: ${a.guest_email}`,
+            `Telefon: ${a.guest_phone}`,
+            `Frühester Einzug: ${a.move_in ? datumDE(a.move_in) : "offen"}`,
+            `Personen: ${a.persons}${a.pets ? " (mit Haustier)" : ""}`,
+            `Interesse auch an: ${(weitere ?? []).map((h: { name: string }) => h.name).join(", ") || "–"}`,
+            a.message ? `\nNachricht:\n${a.message}` : ``,
+            ``,
+            `Hausverwaltung → Mieter → Interessenten (Filter „Warteliste“): ${APP_URL}`,
+          ].join("\n"));
+          await sb.from("rental_inquiries").update({ notified_at: new Date().toISOString() }).eq("id", id);
+          return json({ sent: true });
+        }
         await mail(sb, `Neue Mietanfrage Wohnen auf Zeit – ${a.houses?.name ?? ""}`, [
           `Neue Mietanfrage über steinbockchalets.com`,
           ``,

@@ -249,6 +249,25 @@ der App und **nach dem Hochladen des unterschriebenen Scans ist der Mieter autom
   direkt in der Datenbank angelegt, mit angenommenem Angebot und Vertragsentwurf). Ein Knopf
   „Interessent von Hand anlegen“ fehlt noch.
 
+## Paket E (29.11.2026, SQL 77): „Zur Zeit vermietet“ auf der Website, Warteliste
+
+Wunsch Uli: Sobald der Mietvertrag unterschrieben ist, zeigt steinbockchalets.com das Haus als
+**„Zur Zeit vermietet“** (ohne Datum) und bietet statt der Mietanfrage eine **Vormerkung** an. Dazu ein
+Hinweis auf die anderen, nicht vermieteten Häuser (z. B. Wald Chalet) mit Häkchen „interessiere mich auch“ —
+so sieht Uli, wie groß das Interesse an Wald für längere Aufenthalte ist, bevor er dort umstellt.
+
+- **Quelle „vermietet“** = wie „Leer stehend“ in der Hausverwaltung: `rental_type = 'long_term'` +
+  `tenant_info.tenant_name`. Wird mit dem Hochladen des unterschriebenen Vertrags automatisch gesetzt (Paket D2).
+  Die Website liest nur `get_rented_houses()` → Haus-IDs, keine Namen/Beträge/Daten.
+- **Vormerkung** = `rental_inquiries` mit `kind = 'waitlist'`: Name, E-Mail, Telefon, frühester Einzug (freiwillig),
+  Personen, Haustier, Nachricht, `interested_house_ids`. Keine Dauer, kein Anlass, keine Anmeldezusage.
+- **Anzeige:** Mieter → Interessenten: Filter „Warteliste“, Abzeichen „Warteliste“, „Interesse auch an …“,
+  Übersichtszeile „Warteliste: n · Interesse auch am <Haus>: n“. Banner Übersicht: „Warteliste“.
+  Objektstatus (`propertyIssues`): eigene Info-Zeile „Warteliste“, zählt nicht als Mietanfrage.
+  Aus einer Vormerkung kann später wie gewohnt ein Angebot entstehen (Einzug dann im Angebot eintragen).
+- **E-Mail:** `rental-portal` → „Neue Vormerkung (Warteliste) – <Haus>“ (Edge Function neu bereitstellen).
+- Website-Seite: `web-takeover-buddy/docs/WEBSITE-MASTER.md` Abschnitt 5h.
+
 ## Offen
 
 1. **Max** lesend: Werkzeug „Mietinteressenten“ (ohne Preise, ohne Annehmen).
@@ -261,3 +280,4 @@ der App und **nach dem Hochladen des unterschriebenen Scans ist der Mieter autom
    dauerhafte Änderungen an der Vorlage per SQL / `rental_contract_templates.content`).
 7. Wald: rechtliche Einordnung (MRG) klären, Vertragsdaten ergänzen.
 8. Energieausweise beider Häuser in Vertragsdaten eintragen (auch für die Portal-Anzeigen nötig).
+9. Vormerkungen benachrichtigen, wenn ein Haus frei wird (derzeit von Hand: Filter „Warteliste“ → E-Mail).
