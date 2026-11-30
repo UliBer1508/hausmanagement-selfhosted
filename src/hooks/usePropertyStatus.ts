@@ -91,7 +91,7 @@ export const usePropertyStatus = () =>
         table('tenant_rent_changes').select('*'),
         table('utility_statements').select('house_id, year, status, sent_at'),
         table('utility_settings').select('house_id, country'),
-        table('rental_inquiries').select('house_id, status, move_in, seen_at, kind'), // kind: SQL 77
+        table('rental_inquiries').select('house_id, status, move_in, seen_at, kind').eq('is_test', false), // kind: SQL 77, is_test: SQL 84
         table('legal_cases').select('house_id, title, case_type, status'),
         // Gastname über die guests-Relation (AGENTS.md: Gastdaten-Migration)
         table('bookings')

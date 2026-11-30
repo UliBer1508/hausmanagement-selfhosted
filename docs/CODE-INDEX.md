@@ -363,7 +363,7 @@ aus `weekly_pricing` und AirROI-Regionaldaten aus `market_data_cache`,
 | payments | `TenantPayments.tsx` (+ `CreatePaymentDialog`, `EditPaymentDialog`, `MonthlyPaymentTimeline`) |
 | utilities | Nebenkosten: `UtilityCostsPanel` → `UtilityCostSettings`, `UtilityCostEntry`, `UtilityStatementGenerator` (+ `ExcelUtilityImport`) |
 | analytics | `TenantAnalytics.tsx` (+ `OverallPerformance`, `ObjectPerformanceCard`) |
-| interessenten | `RentalInquiries.tsx` (+ `RentalOfferDialog` → `RentalApplicationPanel`, `RentalContractDialog`, `RentalTenantTakeoverDialog`; `RentalCalculationDialog`, `RentalContractDataDialog`) — Mietanfragen „Wohnen auf Zeit“ von der Website (18.11.2026); seit 29.11.2026 auch Vormerkungen (Filter „Warteliste“, SQL 77); seit 30.11.2026 Filter je Haus (`initialHouseId` aus `location.state.rentalHouseId`), Haus als Badge, Vertragsstand je Angebot (`useRentalContractsByOffer`) und „Mietvertrag öffnen“ direkt auf der Karte, leere E-Mail/Telefon = „folgt mit der Unterschrift“ (angenommen) bzw. „fehlt“ |
+| interessenten | `RentalInquiries.tsx` (+ `RentalOfferDialog` → `RentalApplicationPanel`, `RentalContractDialog`, `RentalTenantTakeoverDialog`; `RentalCalculationDialog`, `RentalContractDataDialog`) — Mietanfragen „Wohnen auf Zeit“ von der Website (18.11.2026); seit 29.11.2026 auch Vormerkungen (Filter „Warteliste“, SQL 77); seit 30.11.2026 Filter je Haus (`initialHouseId` aus `location.state.rentalHouseId`), Haus als Badge, Vertragsstand je Angebot (`useRentalContractsByOffer`) und „Mietvertrag öffnen“ direkt auf der Karte, leere E-Mail/Telefon = „folgt mit der Unterschrift“ (angenommen) bzw. „fehlt“; seit 30.11.2026 (SQL 84) **Testvorgänge** (`is_test`, „Angimi“) immer oben, gelb mit Badge TEST, unabhängig vom Filter, Knopf „Test zurücksetzen“ (`useResetTestContract` → RPC `reset_test_rental_contract`) |
 
 > Nebenkosten-Abrechnungs-PDF: `lib/utilityStatementPdf.ts`.
 
@@ -409,6 +409,10 @@ aus `weekly_pricing` und AirROI-Regionaldaten aus `market_data_cache`,
     Termine aus `laufzeitTermine()`; nach „Unterschriebenen Vertrag hochladen“ wird der Mieter
     **automatisch** eingetragen (`useTakeOverTenant` + `uebernahmeAusVertrag`, EINE Stelle auch für
     `RentalTenantTakeoverDialog`). Tests: `src/test/rentalContractTerms.test.ts`.
+  - **Testvorgang (30.11.2026, SQL 84):** `is_test` an Anfrage/Angebot. `useRentalDeal` und
+    `useHouseSignedContract` ignorieren Tests (sonst verdeckt der Test den echten Mieter bzw. gilt als
+    Vertrag des Hauses); `RentalContractDialog.automatischUebernehmen` trägt bei Tests **keinen** Mieter ein;
+    `usePropertyStatus` zählt Testanfragen nicht. Zurücksetzen: `useResetTestContract`.
   - **Paket F (30.11.2026, SQL 79): Online-Unterschrift.** `Tenants/RentalContractSigning.tsx` (Anzeige im
     Mietvertrag-Dialog: „Zur Unterschrift senden“, Link, „Zurückholen“, Angaben/Passkopie/Unterschrift/Nachweis,
     Unterschrift Vermieter, „Freigeben und ablegen“), `Tenants/SignaturePad.tsx`; Logik (senden/freigeben) in
@@ -966,7 +970,7 @@ Tests: `src/test/rentalLegal.test.ts`.
 
 **Stufenwahl bis zur aktuellen Miete (23.11.2026):** `Houses/RentalTierWorkflow.tsx` auf der
 Vermietungskarte (Leerstand Festvermietung). Kopfzeile aus EINER Quelle: `useRentalDeal`
-(`hooks/useRentalContracts.ts`, jüngstes offenes Angebot + Vertrag) → „Angebot", „Mietvertrag …",
+(`hooks/useRentalContracts.ts`, jüngstes offenes Angebot + Vertrag, **ohne Testvorgänge** `is_test`, SQL 84) → „Angebot", „Mietvertrag …",
 „Aktuelle Miete · unterschrieben"; ohne Angebot die Zielmiete der Kalkulation („Festgelegt · Stufe Mitte").
 Stufe wählen + „festlegen" = `useApplyTargetRent`; `RentalOfferDialog` füllt das Angebot daraus vor,
 der Vertrag übernimmt die Beträge des Angebots. Nach „Als Mieter übernehmen" zeigt die Karte den Mietvertrag.

@@ -230,6 +230,7 @@ export interface RentalDeal {
   contract: RentalContract | null;
 }
 
+/** Testvorgänge (SQL 84, is_test) zählen hier nie — sonst verdeckt ein Test den echten Mieter. */
 export const useRentalDeal = (houseId: string | null, enabled = true) =>
   useQuery({
     queryKey: ['rental-offers', 'deal', houseId],
@@ -238,7 +239,7 @@ export const useRentalDeal = (houseId: string | null, enabled = true) =>
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Tabelle nicht in types.ts
       const { data: offers, error } = await (supabase as any)
         .from('rental_offers').select('*').eq('house_id', houseId).neq('status', 'withdrawn')
-        .is('converted_at', null).order('created_at', { ascending: false }).limit(1);
+        .eq('is_test', false).is('converted_at', null).order('created_at', { ascending: false }).limit(1);
       if (error) throw error;
       const offer = ((offers || [])[0] ?? null) as RentalOffer | null;
       if (!offer) return null;
@@ -268,7 +269,8 @@ export const useHouseSignedContract = (houseId: string | null, enabled = true) =
     queryFn: async () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Tabelle nicht in types.ts
       const { data, error } = await (supabase as any)
-        .from('rental_contracts').select('*').eq('house_id', houseId).eq('status', 'signed')
+        .from('rental_contracts').select('*, rental_offers!inner(is_test)').eq('house_id', houseId).eq('status', 'signed')
+        .eq('rental_offers.is_test', false) // Testvorgang (SQL 84) ist nie der Vertrag des Hauses
         .order('signed_at', { ascending: false }).limit(1);
       if (error) throw error;
       const contract = ((data || [])[0] ?? null) as RentalContract | null;
@@ -357,6 +359,26 @@ export const useTakeOverTenant = () => {
     },
     onSuccess: () => {
       ['rental-offers', 'rental-inquiries', 'houses'].forEach(k => queryClient.invalidateQueries({ queryKey: [k] }));
+    },
+  });
+};
+
+/**
+ * Testvorgang zurücksetzen (SQL 84, RPC reset_test_rental_contract): Vertrag wieder Entwurf, Mieterangaben,
+ * Unterschrift und Dokument-Einträge weg, Angebot wieder „angenommen“. Nur für is_test. PDFs in OneDrive bleiben.
+ */
+export const useResetTestContract = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (offerId: string) => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- RPC nicht in types.ts
+      const { data, error } = await (supabase as any).rpc('reset_test_rental_contract', { p_offer_id: offerId });
+      if (error) throw error;
+      return data as { contracts: number; documents: number };
+    },
+    onSuccess: () => {
+      ['rental-offers', 'rental-inquiries', 'rental-contracts-by-offer', 'rental-contract', 'rental-contract-house-signed', 'houses'].forEach(k =>
+        queryClient.invalidateQueries({ queryKey: [k] }));
     },
   });
 };

@@ -37,3 +37,30 @@ Neu `getContract {token}` und `signContract {token, input, signature, checks}`.
 2. Link öffnen → Passkopie, Angaben, Häkchen, Unterschrift → „Verbindlich unterschreiben“.
 3. Hausverwaltung: Mail, Dialog zeigt Angaben → eigene Unterschrift → „Freigeben und ablegen“.
 Zum Testen ohne echte Unterschrift: nach Schritt 1 „Zurückholen“.
+
+## Nachtrag 30.11.2026 (Nachmittag): fester Testvorgang (SQL 84)
+
+**Anlass:** Die Hauskarte zeigt je Haus nur den neuesten offenen Vorgang (`useRentalDeal`). Der Demo-Vorgang
+„Angimi“ (Probedurchgang mit Angi) hat dadurch Jaroslav verdeckt. Uli: einen festen Testzugang mit eigenen
+Daten behalten, echte Mietverträge nicht mehr zum Testen verwenden. Gewählt: Test-Mieter je Haus (statt Testhaus).
+
+**SQL 84** (`supabase/SQL/84_mietvertrag_testvorgang.sql`): `is_test` an `rental_inquiries` und `rental_offers`,
+Angimi (Venediger Chalet) = fester Testvorgang, RPC `reset_test_rental_contract(p_offer_id)` (security definer,
+nur angemeldet, nur `is_test`): Vertrag Entwurf, Mieterangaben/Unterschrift/`tenant_sections` leer,
+`document_links`/`documents` des Angebots gelöscht (OneDrive-Dateien bleiben), Angebot „angenommen“,
+`converted_at` leer; `tenant_info` des Hauses nur geleert, wenn dort der Testname steht.
+
+| Datei | Änderung |
+|---|---|
+| `hooks/useRentalInquiries.ts` | `is_test` an `RentalInquiry` und `RentalOffer` |
+| `hooks/useRentalContracts.ts` | `useRentalDeal` `.eq('is_test', false)`; `useHouseSignedContract` über `rental_offers!inner(is_test)` ohne Tests; neu `useResetTestContract` |
+| `Tenants/RentalContractDialog.tsx` | `automatischUebernehmen`: bei Test kein Mieter-Eintrag, nur Hinweis |
+| `Tenants/RentalInquiries.tsx` | Tests immer oben, gelb, Badge TEST, „Test zurücksetzen“; nicht in Warteliste/Interesse gezählt |
+| `hooks/usePropertyStatus.ts` | Testanfragen nicht gezählt |
+
+**Ablauf Test:** Tab Mieter → Interessenten → Angimi (gelb) → „Mietvertrag öffnen“ → „Zur Unterschrift senden“ →
+Link an Angi. Nach dem Test „Test zurücksetzen“. Der Link bleibt immer derselbe.
+Website unverändert: Test trägt keinen Mieter ein → kein „Zur Zeit vermietet“.
+
+**Prüfung:** `tsc` 166 = 166 (alle in fremden Dateien), `vite build` grün.
+
