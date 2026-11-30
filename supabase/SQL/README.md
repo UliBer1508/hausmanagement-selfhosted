@@ -186,6 +186,8 @@ Empfangsbestätigung als Absatz `type: 'receipt'` (316), Anhang 5 = Nachweis ele
 
 SQL 82 (30.11.2026): Absatz „farbig gestrichen → neutralen Anstrich wiederherstellen“ am Ende von „Gebrauch … Rückgabe“ und Protokollzeile „Zustand der Wände und Decken (Anstrich) bei Einzug“ (beide Vorlagen).
 
+SQL 83 (30.11.2026): Vorlage 316 § 4 Absatz „Wallbox“ (ohne gesondertes Entgelt, Ladestrom nach Hauszähler bzw. kWh der Wallbox).
+
 ## Website-Kalender — `public_availability` (SQL 78, 29.11.2026)
 
 Die View `public_availability` (nur `house_id`, `check_in`, `check_out`, `status` der Buchungen
