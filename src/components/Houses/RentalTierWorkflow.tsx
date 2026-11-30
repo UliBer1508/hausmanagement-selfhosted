@@ -11,6 +11,7 @@ import RentalOfferDialog from '@/components/Tenants/RentalOfferDialog';
 import RentalContractDialog from '@/components/Tenants/RentalContractDialog';
 import { mietobergrenze, preisstufe } from '@/lib/rentalCalc';
 import RentalPriceTiers from './RentalPriceTiers';
+import RentalDealTimeline, { dealStand } from './RentalDealTimeline';
 
 /**
  * Hauskarte „Vermietung“ bei Leerstand Festvermietung (23.11.2026): Ablauf der drei KI-Preisstufen.
@@ -91,6 +92,13 @@ const DealHeadline = ({ deal, tierName, inventoryCount, onOpenOffer, onOpenContr
         title={onOpenContract ? 'Mietvertrag öffnen' : onOpenOffer ? 'Angebot öffnen' : undefined}
       >
         <Label>{title}</Label>
+        {/* Stand groß und farbig bis der Vertrag gültig ist (Uli 30.11.2026) */}
+        {(() => { const st = dealStand(deal); return (
+          <div className="mb-2">
+            <div className={`text-lg font-extrabold leading-tight ${st.farbe}`}>{st.text}</div>
+            <div className="text-xs text-slate-600">{st.naechster}</div>
+          </div>
+        ); })()}
         <div className="flex justify-between gap-3 text-base">
           <span className="font-semibold">Warmmiete</span>
           <span className="font-bold">{eur(warm)} / Monat</span>
@@ -117,6 +125,9 @@ const DealHeadline = ({ deal, tierName, inventoryCount, onOpenOffer, onOpenContr
         )}
         {signed && <div className="text-[11px] text-emerald-800 mt-1">Nächster Schritt: Tab Mieter → „Als Mieter übernehmen“.</div>}
       </button>
+      <div className="px-3 pb-2 pt-1 border-t border-sky-100">
+        <RentalDealTimeline deal={deal} />
+      </div>
       {(onOpenOffer || onOpenContract) && (
         <div className="grid grid-cols-2 gap-2 px-3 pb-2">
           <Button variant="outline" size="sm" className="h-7 bg-white" disabled={!onOpenOffer} onClick={onOpenOffer ?? undefined}>
