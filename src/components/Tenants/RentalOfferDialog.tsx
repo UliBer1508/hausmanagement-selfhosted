@@ -4,6 +4,7 @@ import { addDays, format, parseISO } from "date-fns";
 import { Loader2, Copy, Mail, Send, Undo2, Calculator, ExternalLink, UserCheck, FileSignature } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import EuroInput from "@/components/shared/EuroInput";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -208,6 +209,15 @@ const RentalOfferDialog = ({ open, onOpenChange, inquiry, houseName }: RentalOff
     </div>
   );
 
+  /** Betragsfeld in €-Darstellung („2.600,00 €“), Wert bleibt Zahl-String mit Punkt. */
+  const betrag = (k: keyof Werte, label: string) => (
+    <div className="space-y-1">
+      <Label htmlFor={`angebot-${k}`} className="text-xs">{label}</Label>
+      <EuroInput id={`angebot-${k}`} value={(w?.[k] as string) ?? ""} disabled={gesperrt}
+        onChange={v => setze(k, v as never)} />
+    </div>
+  );
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-3xl max-h-[92vh] overflow-y-auto">
@@ -259,8 +269,8 @@ const RentalOfferDialog = ({ open, onOpenChange, inquiry, houseName }: RentalOff
             )}
 
             <div className="grid sm:grid-cols-3 gap-3">
-              {feld("rent_month", "Grundmiete / Monat (€)", "number")}
-              {feld("utilities_month", "Nebenkosten / Monat (€)", "number")}
+              {betrag("rent_month", "Grundmiete / Monat")}
+              {betrag("utilities_month", "Nebenkosten / Monat")}
               <div className="space-y-1">
                 <Label className="text-xs">Nebenkosten als</Label>
                 <Select value={w.utilities_mode} disabled={gesperrt} onValueChange={v => setze("utilities_mode", v as "flat" | "advance")}>
@@ -271,8 +281,8 @@ const RentalOfferDialog = ({ open, onOpenChange, inquiry, houseName }: RentalOff
                   </SelectContent>
                 </Select>
               </div>
-              {feld("deposit", "Kaution (€)", "number")}
-              {feld("final_cleaning_fee", "Endreinigung (€)", "number")}
+              {betrag("deposit", "Kaution")}
+              {betrag("final_cleaning_fee", "Endreinigung")}
               <div className="flex flex-col justify-end text-sm pb-2">
                 <span className="text-muted-foreground text-xs">Gesamt pro Monat</span>
                 <span className="font-semibold text-lg">{euro(gesamt)}</span>
