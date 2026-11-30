@@ -177,6 +177,9 @@ SQL 79 (30.11.2026, Online-Unterschrift): Spalten in `rental_contracts` (`sign_s
 (`getContract`/`signContract`, service_role).
 Details: `docs/Konzept-Wohnen-auf-Zeit.md`.
 
+SQL 80 (30.11.2026): Absatz „Umsatzsteuer: {{ust_hinweis}}.“ in allen Vorlagen nur noch mit Bedingung `when = 'ust_hinweis'`;
+Venediger Chalet ohne USt-Hinweis (Uli: Mieter zahlt keine USt zusätzlich). Ausgefertigte Verträge unverändert.
+
 ## Website-Kalender — `public_availability` (SQL 78, 29.11.2026)
 
 Die View `public_availability` (nur `house_id`, `check_in`, `check_out`, `status` der Buchungen

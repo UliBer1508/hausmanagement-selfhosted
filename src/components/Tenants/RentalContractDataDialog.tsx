@@ -180,7 +180,7 @@ const RentalContractDataDialog = ({ open, onOpenChange, houseId, houseName }: Re
                 {zahlFeld('payment_day', 'Zahltag (Tag im Monat)')}
               </div>
               {paar('vat_note_de', 'vat_note_en', 'Umsatzsteuer', false,
-                'Z. B. „keine (Kleinunternehmer)“ / „none (small business)“ — mit dem Steuerberater klären.')}
+                'Leer = kein Absatz im Vertrag: die Beträge sind das, was der Mieter zahlt, eine allfällige USt trägt der Vermieter (SQL 80). Mit dem Steuerberater klären.')}
             </TabsContent>
 
             <TabsContent value="objekt" className="space-y-3 pt-3">

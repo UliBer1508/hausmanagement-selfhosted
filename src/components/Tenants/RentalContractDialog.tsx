@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
+import { cn } from '@/lib/utils';
 import { useHouses } from '@/hooks/useHouses';
 import type { RentalOffer } from '@/hooks/useRentalInquiries';
 import type { TenantInfo } from '@/types';
@@ -367,11 +368,23 @@ const RentalContractDialog = ({ open, onOpenChange, offer, guestPhone, houseName
 
   const feld = (k: keyof ContractValues, label: string, typ = 'text', platzhalter = '') => (
     <div className="space-y-1">
-      <Label htmlFor={`mv-${k}`} className="text-xs">{label}</Label>
+      <Label htmlFor={`mv-${k}`} className="text-sm">{label}</Label>
       <Input id={`mv-${k}`} type={typ} value={(w?.[k] as string) ?? ''} placeholder={platzhalter} disabled={gesperrt}
         onChange={e => setze(k, e.target.value as never)} />
     </div>
   );
+
+  /** Betrag mit €: gesperrt als „2.600,00 €“, beim Bearbeiten Zahl mit €-Zeichen rechts. */
+  const betragFeld = (wert: number | string, onChange: (n: string) => void, props: { id?: string; label?: string; className?: string } = {}) =>
+    gesperrt ? (
+      <Input id={props.id} aria-label={props.label} className={cn('text-right', props.className)} value={geld(wert, 'de')} readOnly disabled />
+    ) : (
+      <div className={cn('relative', props.className)}>
+        <Input id={props.id} aria-label={props.label} type="number" step="any" className="pr-7 text-right" value={wert}
+          onChange={e => onChange(e.target.value)} />
+        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">€</span>
+      </div>
+    );
 
   const dokLink = (id: string | null | undefined, label: string) => {
     const d = doks.find(x => x.id === id);
@@ -474,27 +487,27 @@ const RentalContractDialog = ({ open, onOpenChange, offer, guestPhone, houseName
               <h3 className="font-semibold text-sm">Laufzeit</h3>
               <div className="grid sm:grid-cols-3 gap-3">
                 <div className="space-y-1">
-                  <Label htmlFor="mv-beginn" className="text-xs">Mietbeginn</Label>
+                  <Label htmlFor="mv-beginn" className="text-sm">Mietbeginn</Label>
                   <Input id="mv-beginn" type="date" value={w!.beginn} disabled={gesperrt}
                     onChange={e => setW(a => (a ? { ...a, beginn: e.target.value, ende: vertragsEnde(e.target.value, parseInt(a.dauer_monate) || null) } : a))} />
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor="mv-dauer" className="text-xs">Dauer (Monate)</Label>
+                  <Label htmlFor="mv-dauer" className="text-sm">Dauer (Monate)</Label>
                   <Input id="mv-dauer" type="number" min={1} value={w!.dauer_monate} placeholder="leer = unbefristet" disabled={gesperrt}
                     onChange={e => setW(a => (a ? { ...a, dauer_monate: e.target.value, ende: vertragsEnde(a.beginn, parseInt(e.target.value) || null) } : a))} />
                 </div>
                 <div className="flex flex-col justify-end pb-2 text-sm">
-                  <span className="text-xs text-muted-foreground">Mietende (erste Laufzeit)</span>
+                  <span className="text-sm text-muted-foreground">Mietende (erste Laufzeit)</span>
                   <span className="font-medium">{w!.ende ? dmy(w!.ende) : 'unbefristet'}</span>
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor="mv-verl" className="text-xs">Automatische Verlängerung (Monate)</Label>
+                  <Label htmlFor="mv-verl" className="text-sm">Automatische Verlängerung (Monate)</Label>
                   <Input id="mv-verl" type="number" min={1} value={w!.verlaengerung_monate ?? ''} placeholder="leer = keine"
                     disabled={gesperrt || !w!.dauer_monate} onChange={e => setze('verlaengerung_monate', e.target.value)} />
                 </div>
                 {termine.verlaengertBis && (
                   <div className="sm:col-span-2 flex flex-col justify-end pb-2 text-sm">
-                    <span className="text-xs text-muted-foreground">Einmalige Verlängerung, wenn niemand absagt</span>
+                    <span className="text-sm text-muted-foreground">Einmalige Verlängerung, wenn niemand absagt</span>
                     <span className="font-medium">
                       bis {dmy(termine.verlaengertBis)} · Absage bis {dmy(termine.absageBis)} · Indexanpassung {dmy(termine.indexTermin)}
                     </span>
@@ -523,8 +536,7 @@ const RentalContractDialog = ({ open, onOpenChange, offer, guestPhone, houseName
                     onChange={e => setzePos(i, { label_de: e.target.value })} />
                   <Input className="flex-1 min-w-[10rem]" placeholder="Bezeichnung (Englisch)" value={p.label_en} disabled={gesperrt}
                     onChange={e => setzePos(i, { label_en: e.target.value })} />
-                  <Input className="w-28" type="number" step="any" aria-label="Betrag" value={p.amount} disabled={gesperrt}
-                    onChange={e => setzePos(i, { amount: Number(e.target.value.replace(',', '.')) || 0 })} />
+                  {betragFeld(p.amount, v => setzePos(i, { amount: Number(v.replace(',', '.')) || 0 }), { label: 'Betrag', className: 'w-32' })}
                   <Select value={p.kind} disabled={gesperrt} onValueChange={v => setzePos(i, { kind: v as PositionKind })}>
                     <SelectTrigger className="w-36" aria-label="Art"><SelectValue /></SelectTrigger>
                     <SelectContent>
@@ -543,10 +555,13 @@ const RentalContractDialog = ({ open, onOpenChange, offer, guestPhone, houseName
               ))}
               <div className="grid sm:grid-cols-3 gap-3 items-end">
                 <div className="text-sm">
-                  <span className="text-xs text-muted-foreground block">Gesamt pro Monat</span>
-                  <span className="font-semibold text-lg">{geld(summe(w!.positions), 'de')}</span>
+                  <span className="text-sm text-muted-foreground block">Gesamt pro Monat</span>
+                  <span className="text-sm font-semibold">{geld(summe(w!.positions), 'de')}</span>
                 </div>
-                {feld('kaution', 'Kaution (€)', 'number')}
+                <div className="space-y-1">
+                  <Label htmlFor="mv-kaution" className="text-sm">Kaution</Label>
+                  {betragFeld(w!.kaution, v => setze('kaution', v), { id: 'mv-kaution' })}
+                </div>
                 {feld('kaution_zusatz', 'Zusatz zur Kaution (optional)', 'text', 'z. B. 3 Monatsmieten')}
                 <label className="flex items-center gap-2 text-sm sm:col-span-3">
                   <Switch checked={w!.nk_vorauszahlung} disabled={gesperrt} onCheckedChange={c => setze('nk_vorauszahlung', c)} />
@@ -583,7 +598,7 @@ const RentalContractDialog = ({ open, onOpenChange, offer, guestPhone, houseName
                     <div className="px-3 py-1.5 bg-muted/60 text-sm font-semibold">{s.title_de} / {s.title_en}</div>
                     <div className="divide-y">
                       {s.paragraphs.map(p => (
-                        <div key={p.key} className="p-3 text-xs">
+                        <div key={p.key} className="p-3 text-sm">
                           {p.type === 'positions' ? (
                             <div className="text-muted-foreground">
                               {gefuellt.positions.map(x => `${x.label_de || '[Bezeichnung]'} ${geld(x.amount, 'de')}`).join(' · ')}
