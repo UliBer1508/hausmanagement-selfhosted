@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { format, parseISO } from 'date-fns';
-import { Mail, Phone, FileText, FileSignature, Calculator, Loader2, Home, Settings2, ListPlus } from 'lucide-react';
+import { Mail, Phone, FileText, FileSignature, Calculator, Loader2, Home, Settings2, ListPlus, FlaskConical, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
@@ -14,7 +14,8 @@ import RentalOfferDialog from './RentalOfferDialog';
 import RentalCalculationDialog from './RentalCalculationDialog';
 import RentalContractDataDialog from './RentalContractDataDialog';
 import RentalContractDialog from './RentalContractDialog';
-import { contractStatusText, useRentalContractsByOffer } from '@/hooks/useRentalContracts';
+import { contractStatusText, useRentalContractsByOffer, useResetTestContract } from '@/hooks/useRentalContracts';
+import { useToast } from '@/hooks/use-toast';
 
 const datum = (iso: string | null) => (iso ? format(parseISO(iso), 'dd.MM.yyyy') : '—');
 
@@ -29,6 +30,9 @@ const datum = (iso: string | null) => (iso ? format(parseISO(iso), 'dd.MM.yyyy')
  * Haus als Badge, Vertragsstand je Angebot mit „Mietvertrag öffnen“ direkt auf der Karte.
  * Leere E-Mail/Telefon bei angenommenem Angebot = „folgt mit der Unterschrift“ (Mieter trägt sie
  * in der Webapp ein), sonst „fehlt“.
+ * Seit 30.11.2026 (SQL 84): Testvorgänge (is_test, z. B. „Angimi“) stehen immer oben, gelb, unabhängig
+ * vom Filter, mit „Test zurücksetzen“. Sie zählen nicht bei Warteliste/Interesse und erscheinen
+ * nicht auf der Hauskarte (useRentalDeal).
  */
 interface RentalInquiriesProps {
   /** Vorauswahl Haus (Sprung von der Hauskarte „Vermietung“) */
@@ -41,6 +45,8 @@ const RentalInquiries = ({ initialHouseId = null }: RentalInquiriesProps) => {
   const { data: houses = [] } = useHouses();
   const { data: vertraege = {} } = useRentalContractsByOffer();
   const update = useUpdateRentalInquiry();
+  const zuruecksetzen = useResetTestContract();
+  const { toast } = useToast();
   const [filter, setFilter] = useState<'open' | 'waitlist' | 'all'>('open');
   const [angebotFuer, setAngebotFuer] = useState<RentalInquiry | null>(null);
   const [kalkHaus, setKalkHaus] = useState<string>('');
@@ -53,23 +59,38 @@ const RentalInquiries = ({ initialHouseId = null }: RentalInquiriesProps) => {
   // neuestes Angebot je Anfrage (Liste ist nach created_at absteigend sortiert)
   const angebotZu = (id: string) => angebote.find(o => o.inquiry_id === id);
 
+  // Testvorgänge (SQL 84) immer zeigen und nach oben; echte Anfragen wie bisher gefiltert
   const sichtbar = useMemo(
-    () => anfragen.filter(a => hausFilter === 'all' || a.house_id === hausFilter).filter(a =>
-      filter === 'all' ||
-      (filter === 'waitlist'
-        ? istVormerkung(a) && !['rejected', 'closed'].includes(a.status)
-        : !['rejected', 'closed'].includes(a.status))),
+    () => {
+      const imHaus = anfragen.filter(a => hausFilter === 'all' || a.house_id === hausFilter);
+      const echt = imHaus.filter(a => !a.is_test).filter(a =>
+        filter === 'all' ||
+        (filter === 'waitlist'
+          ? istVormerkung(a) && !['rejected', 'closed'].includes(a.status)
+          : !['rejected', 'closed'].includes(a.status)));
+      return [...imHaus.filter(a => a.is_test), ...echt];
+    },
     [anfragen, filter, hausFilter]
   );
+  const testZuruecksetzen = (offerId: string, name: string) => {
+    if (!window.confirm(`Testvorgang „${name}“ zurücksetzen? Angaben, Unterschrift und Dokument-Einträge werden gelöscht. Die PDFs in OneDrive bleiben liegen.`)) return;
+    zuruecksetzen.mutate(offerId, {
+      onSuccess: () => toast({ title: 'Test zurückgesetzt', description: 'Mietvertrag öffnen → „Zur Unterschrift senden“, dann gilt wieder derselbe Link.' }),
+      onError: (e) => {
+        console.error('[Interessenten] Test zurücksetzen', e);
+        toast({ title: 'Zurücksetzen fehlgeschlagen', description: e instanceof Error ? e.message : undefined, variant: 'destructive' });
+      },
+    });
+  };
   // Häuser, zu denen es Anfragen gibt (Filter)
   const anfrageHaeuser = houses.filter(h => anfragen.some(a => a.house_id === h.id));
 
   // Offene Vormerkungen + Interesse an weiteren Häusern (Häkchen auf der Website)
-  const offeneVormerkungen = anfragen.filter(a => istVormerkung(a) && !['rejected', 'closed'].includes(a.status));
+  const offeneVormerkungen = anfragen.filter(a => !a.is_test && istVormerkung(a) && !['rejected', 'closed'].includes(a.status));
   const interesseJeHaus = useMemo(() => {
     const zaehler: Record<string, number> = {};
     anfragen
-      .filter(a => !['rejected', 'closed'].includes(a.status))
+      .filter(a => !a.is_test && !['rejected', 'closed'].includes(a.status))
       .forEach(a => (a.interested_house_ids ?? []).forEach(id => { zaehler[id] = (zaehler[id] ?? 0) + 1; }));
     return Object.entries(zaehler);
   }, [anfragen]);
@@ -154,12 +175,17 @@ const RentalInquiries = ({ initialHouseId = null }: RentalInquiriesProps) => {
             // Kontakt fehlt: bei angenommenem Angebot trägt ihn der Mieter mit der Unterschrift ein
             const kontaktLeer = angenommen ? 'folgt mit der Unterschrift' : 'fehlt';
             return (
-              <Card key={a.id} className={`p-4 space-y-3 ${a.status === 'new' || antwortOffen ? 'border-primary' : ''}`}>
+              <Card key={a.id} className={`p-4 space-y-3 ${a.is_test ? 'border-amber-400 bg-amber-50/60' : a.status === 'new' || antwortOffen ? 'border-primary' : ''}`}>
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <div className="font-semibold flex items-center gap-2">
                       {a.guest_name}
-                      {a.status === 'new' && <Badge>neu</Badge>}
+                      {a.is_test && (
+                        <Badge className="gap-1 bg-amber-500 hover:bg-amber-500" title="Fester Testvorgang – nicht auf der Hauskarte, kein Mieter-Eintrag">
+                          <FlaskConical className="h-3.5 w-3.5" />TEST
+                        </Badge>
+                      )}
+                      {a.status === 'new' && !a.is_test && <Badge>neu</Badge>}
                       {istVormerkung(a) && (
                         <Badge variant="secondary" title="Vormerkung von der Website: Haus war zur Zeit vermietet">
                           Warteliste
@@ -243,6 +269,13 @@ const RentalInquiries = ({ initialHouseId = null }: RentalInquiriesProps) => {
                     )}
                   </span>
                   <div className="flex flex-wrap gap-2">
+                    {a.is_test && o?.is_test && (
+                      <Button size="sm" variant="outline" disabled={zuruecksetzen.isPending}
+                        onClick={() => testZuruecksetzen(o.id, a.guest_name)}>
+                        {zuruecksetzen.isPending ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <RotateCcw className="h-4 w-4 mr-1" />}
+                        Test zurücksetzen
+                      </Button>
+                    )}
                     <Button size="sm" variant={o ? 'outline' : 'default'} onClick={() => setAngebotFuer(a)}>
                       <FileText className="h-4 w-4 mr-1" />
                       {o ? 'Angebot öffnen' : 'Angebot erstellen'}

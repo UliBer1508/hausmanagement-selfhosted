@@ -338,6 +338,11 @@ const RentalContractDialog = ({ open, onOpenChange, offer, guestPhone, houseName
    * Haus ein anderer Mieter steht.
    */
   const automatischUebernehmen = async (c: RentalContract) => {
+    // Testvorgang (SQL 84): nie beim Haus eintragen — sonst „vermietet“ auf Hauskarte und Website
+    if (offer.is_test) {
+      toast({ title: 'Testvertrag freigegeben', description: 'PDF abgelegt. Beim Haus wird kein Mieter eingetragen (Testvorgang).' });
+      return;
+    }
     if (offer.converted_at) {
       toast({ title: 'Unterschriebener Vertrag abgelegt', description: 'Der Mieter war bereits übernommen.' });
       return;

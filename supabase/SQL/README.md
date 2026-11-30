@@ -187,6 +187,7 @@ Empfangsbestätigung als Absatz `type: 'receipt'` (316), Anhang 5 = Nachweis ele
 SQL 82 (30.11.2026): Absatz „farbig gestrichen → neutralen Anstrich wiederherstellen“ am Ende von „Gebrauch … Rückgabe“ und Protokollzeile „Zustand der Wände und Decken (Anstrich) bei Einzug“ (beide Vorlagen).
 
 SQL 83 (30.11.2026): Vorlage 316 § 4 Absatz „Wallbox“ (ohne gesondertes Entgelt, Ladestrom nach Hauszähler bzw. kWh der Wallbox).
+SQL 84 (30.11.2026): Fester Testvorgang Mietvertrag — `is_test` an `rental_inquiries`/`rental_offers` (Test nie auf der Hauskarte, keine Mieter-Übernahme), Angimi = Test, RPC `reset_test_rental_contract(offer_id)` (nur `is_test`, PDFs in OneDrive bleiben).
 
 ## Website-Kalender — `public_availability` (SQL 78, 29.11.2026)
 

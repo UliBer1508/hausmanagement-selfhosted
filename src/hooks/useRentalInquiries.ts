@@ -39,6 +39,8 @@ export interface RentalInquiry {
   kind: RentalInquiryKind;
   /** SQL 77: weitere Häuser (houses.id), für die sich der Interessent auch interessiert. */
   interested_house_ids: string[] | null;
+  /** SQL 84: fester Testvorgang (Online-Unterschrift testen) — nicht auf der Hauskarte, keine Mieter-Übernahme. */
+  is_test?: boolean;
   houses?: { id: string; name: string } | null;
 }
 
@@ -70,6 +72,8 @@ export interface RentalOffer {
   response_notified_at?: string | null;
   /** „Als Mieter übernehmen“ ausgeführt (SQL 73) */
   converted_at?: string | null;
+  /** SQL 84: Testvorgang — siehe RentalInquiry.is_test */
+  is_test?: boolean;
   guest_message: string | null;
   created_at: string;
 }
