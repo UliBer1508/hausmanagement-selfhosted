@@ -306,6 +306,11 @@ Markerliste an ZWEI Stellen gemeinsam ändern: `MIETER_FELDER` in `lib/rentalCon
 Bewusst weggelassen (Aufwand): Bestätigungscode per E-Mail, Abgleich Ausweisnummer mit Foto (prüft Uli
 beim Freigeben), Standort, Energieausweis als Datei (nur Werte). Tests: `src/test/rentalContractSigning.test.ts`.
 
+## Umsatzsteuer (30.11.2026, SQL 80)
+Uli: Der Mieter zahlt keine Umsatzsteuer zusätzlich und soll davon nichts sehen; eine allfällige USt ist Sache des Vermieters.
+Absatz „Umsatzsteuer“ erscheint nur, wenn unter Vertragsdaten ein Hinweis steht (`when: 'ust_hinweis'`); beim
+Venediger Chalet geleert. Steuerliche Behandlung mit dem Steuerberater klären (keine Steuerberatung).
+
 ## Offen
 
 1. **Max** lesend: Werkzeug „Mietinteressenten“ (ohne Preise, ohne Annehmen).
