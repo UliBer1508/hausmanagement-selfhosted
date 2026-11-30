@@ -396,6 +396,9 @@ aus `weekly_pricing` und AirROI-Regionaldaten aus `market_data_cache`,
   - `Tenants/RentalContractDialog.tsx` — Knopf „Mietvertrag erstellen/öffnen“ im Angebot (nur bei
     angenommenem Angebot). Vorbelegt aus Angebot, Selbstauskunft, Vertragsdaten; Entwurf →
     „Ausfertigen und ablegen“ (2 PDFs nach OneDrive) → Scan „unterschrieben“ hochladen.
+  - `shared/EuroInput.tsx` (30.11.2026) — Betragsfeld in €-Darstellung („2.600,00 €“, im Fokus „2600“);
+    genutzt für alle Beträge in `RentalContractDialog` (Positionen, Kaution) und `RentalOfferDialog`
+    (Grundmiete, Nebenkosten, Kaution, Endreinigung). Wert bleibt Zahl-String mit Punkt.
   - `Tenants/RentalContractDataDialog.tsx` — „Vertragsdaten“ je Haus (Knopf im Kopf von
     Interessenten, neben Kalkulation): Vermieter, Konto, Objekt, MRG-Hinweis, Gemeinde, Hausregeln,
     Energieausweis, Zähler/Schlüssel/Räume.

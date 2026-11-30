@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import EuroInput from '@/components/shared/EuroInput';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
@@ -379,16 +380,12 @@ const RentalContractDialog = ({ open, onOpenChange, offer, guestPhone, houseName
     </div>
   );
 
-  /** Betrag mit €: gesperrt als „2.600,00 €“, beim Bearbeiten Zahl mit €-Zeichen rechts. */
+  /** Betrag mit €: gesperrt als „2.600,00 €“, beim Bearbeiten EuroInput („2.600,00“ mit €, im Fokus „2600“). */
   const betragFeld = (wert: number | string, onChange: (n: string) => void, props: { id?: string; label?: string; className?: string } = {}) =>
     gesperrt ? (
       <Input id={props.id} aria-label={props.label} className={cn('text-right', props.className)} value={geld(wert, 'de')} readOnly disabled />
     ) : (
-      <div className={cn('relative', props.className)}>
-        <Input id={props.id} aria-label={props.label} type="number" step="any" className="pr-7 text-right" value={wert}
-          onChange={e => onChange(e.target.value)} />
-        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">€</span>
-      </div>
+      <EuroInput id={props.id} aria-label={props.label} wrapperClassName={props.className} value={wert} onChange={onChange} />
     );
 
   const dokLink = (id: string | null | undefined, label: string) => {
@@ -541,7 +538,7 @@ const RentalContractDialog = ({ open, onOpenChange, offer, guestPhone, houseName
                     onChange={e => setzePos(i, { label_de: e.target.value })} />
                   <Input className="flex-1 min-w-[10rem]" placeholder="Bezeichnung (Englisch)" value={p.label_en} disabled={gesperrt}
                     onChange={e => setzePos(i, { label_en: e.target.value })} />
-                  {betragFeld(p.amount, v => setzePos(i, { amount: Number(v.replace(',', '.')) || 0 }), { label: 'Betrag', className: 'w-32' })}
+                  {betragFeld(p.amount, v => setzePos(i, { amount: Number(v) || 0 }), { label: 'Betrag', className: 'w-32' })}
                   <Select value={p.kind} disabled={gesperrt} onValueChange={v => setzePos(i, { kind: v as PositionKind })}>
                     <SelectTrigger className="w-36" aria-label="Art"><SelectValue /></SelectTrigger>
                     <SelectContent>
