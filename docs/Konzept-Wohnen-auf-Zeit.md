@@ -295,6 +295,12 @@ Ablauf:
    Übergabeprotokoll nach OneDrive, `status = 'signed'`, Angaben in `values` (`mitMieterAngaben()`),
    danach automatische Mieterübernahme wie Paket D2 (Anschrift → `tenant_info.tenant_address`).
 
+**Vertrags-Webapp (30.11.2026, Nachtrag):** Der Link aus „Zur Unterschrift senden“ ist
+`steinbockchalets.com/vertrag/<token>` (engl. `/contract/<token>`, `rentalContractLink` in
+`hooks/useRentalInquiries.ts`) — eigenständige Seite ohne Website-Menü (`pages/Vertrag.tsx` im Website-Repo),
+Reihenfolge nach Uli: 1. Vertrag ansehen, 2. Passkopie, 3. Angaben (Adresse, Kontakt), 4. Häkchen,
+unterschreiben und absenden. Die Angebotsseite `/angebot/<token>` zeigt denselben Schritt weiterhin.
+
 Markerliste an ZWEI Stellen gemeinsam ändern: `MIETER_FELDER` in `lib/rentalContract.ts` und in
 `supabase/functions/rental-portal/index.ts` (Website-Formular `OfferContractSign.tsx` ebenfalls).
 Bewusst weggelassen (Aufwand): Bestätigungscode per E-Mail, Abgleich Ausweisnummer mit Foto (prüft Uli

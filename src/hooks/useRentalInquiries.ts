@@ -102,6 +102,13 @@ export const PURPOSE_LABEL: Record<string, string> = {
 export const rentalOfferLink = (token: string, language: 'de' | 'en') =>
   `https://steinbockchalets.com/${language === 'en' ? 'offer' : 'angebot'}/${token}`;
 
+/**
+ * Link zur eigenständigen Vertrags-Webapp (30.11.2026): öffnet direkt die Unterschrift, ohne Website-Menü.
+ * Gleicher Token wie das Angebot; Seite `pages/Vertrag.tsx` im Website-Repo.
+ */
+export const rentalContractLink = (token: string, language: 'de' | 'en') =>
+  `https://steinbockchalets.com/${language === 'en' ? 'contract' : 'vertrag'}/${token}`;
+
 export const useRentalInquiries = () =>
   useQuery({
     queryKey: ['rental-inquiries'],

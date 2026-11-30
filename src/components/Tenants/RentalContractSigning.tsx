@@ -4,7 +4,7 @@ import { Check, Copy, ExternalLink, Mail, PenLine, Send, ShieldCheck, Undo2 } fr
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
-import { rentalOfferLink, type RentalOffer } from '@/hooks/useRentalInquiries';
+import { rentalContractLink, type RentalOffer } from '@/hooks/useRentalInquiries';
 import { useOfferIdDocuments, useSaveLandlordSignature, type RentalContract } from '@/hooks/useRentalContracts';
 import { MIETER_FELDER, MIETER_FELD_LABEL } from '@/lib/rentalContract';
 import { openEmail } from '@/lib/mailtoHelper';
@@ -46,7 +46,8 @@ const RentalContractSigning = ({
   const speichereUnterschrift = useSaveLandlordSignature();
   const [neueUnterschrift, setNeueUnterschrift] = useState<string | null>(null);
   const [zeichnen, setZeichnen] = useState(false);
-  const link = rentalOfferLink(offer.token, offer.language);
+  // Vertrags-Webapp: Link öffnet direkt die Unterschrift (Reihenfolge: ansehen, Passkopie, Angaben, unterschreiben)
+  const link = rentalContractLink(offer.token, offer.language);
 
   if (contract?.status === 'signed' || contract?.status === 'issued') {
     if (!contract.tenant_signature) return null;
@@ -82,8 +83,8 @@ const RentalContractSigning = ({
       to: offer.guest_email ?? '',
       subject: en ? 'Your rental contract – please sign online' : 'Ihr Mietvertrag – bitte online unterschreiben',
       text: en
-        ? `Dear ${offer.guest_name},\n\nyour rental contract is ready. Please open your personal page, upload a copy of your passport, enter your details and sign:\n${link}\n\nBest regards\nSteinbock Chalets`
-        : `Hallo ${offer.guest_name},\n\nIhr Mietvertrag ist fertig. Bitte öffnen Sie Ihre persönliche Seite, laden Sie eine Passkopie hoch, tragen Sie Ihre Angaben ein und unterschreiben Sie:\n${link}\n\nViele Grüße\nSteinbock Chalets`,
+        ? `Dear ${offer.guest_name},\n\nyour rental contract is ready. Please open the link, review the contract, upload a copy of your passport, enter your details and sign:\n${link}\n\nBest regards\nSteinbock Chalets`
+        : `Hallo ${offer.guest_name},\n\nIhr Mietvertrag ist fertig. Bitte öffnen Sie den Link, sehen Sie sich den Vertrag an, laden Sie eine Passkopie hoch, tragen Sie Ihre Angaben ein und unterschreiben Sie:\n${link}\n\nViele Grüße\nSteinbock Chalets`,
     });
   };
 
@@ -94,8 +95,9 @@ const RentalContractSigning = ({
       {!signStatus && (
         <>
           <p className="text-muted-foreground">
-            Der Mieter öffnet seine Angebotsseite, lädt die Passkopie hoch, trägt Name, Geburtsdatum,
-            Staatsangehörigkeit, Ausweis-Nr., Anschrift, E-Mail, Telefon und weitere Bewohner ein und unterschreibt.
+            Der Mieter öffnet den Link (Vertrags-Webapp), sieht sich den Vertrag an, lädt die Passkopie hoch, trägt
+            Name, Geburtsdatum, Staatsangehörigkeit, Ausweis-Nr., Anschrift, E-Mail, Telefon und weitere Bewohner ein
+            und unterschreibt.
             Der Vertragstext ist danach gesperrt; mit „Zurückholen“ wieder änderbar, solange er nicht unterschrieben hat.
           </p>
           {missing.length > 0 && (
