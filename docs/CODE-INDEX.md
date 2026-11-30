@@ -415,7 +415,8 @@ aus `weekly_pricing` und AirROI-Regionaldaten aus `market_data_cache`,
     `RentalContractDialog`; Marker `mitMieterMarkern`/`mitMieterAngaben`/`MIETER_FELDER` in `lib/rentalContract.ts`;
     PDF `signatures` + `evidence` (Anhang 3) in `lib/rentalContractPdf.ts`; Hooks `useSaveLandlordSignature`,
     `useOfferIdDocuments`, `contractStatusText`; Edge Function `rental-portal` `getContract`/`signContract`.
-    Website: `OfferContractSign.tsx`. Details `docs/Konzept-Wohnen-auf-Zeit.md` Paket F.
+    Website: `OfferContractSign.tsx`; Link = Vertrags-Webapp `/vertrag/<token>` (`rentalContractLink`, Seite `pages/Vertrag.tsx`).
+    Details `docs/Konzept-Wohnen-auf-Zeit.md` Paket F.
   - **Doppelgänger-Warnung:** NICHT `TenantContracts.tsx` (Sub-Tab „Verträge“ = Vertragsdaten
     bestehender Mieter aus `houses.tenant_info`, kein Dokument). `putInChunks` ist jetzt aus
     `useDocuments.ts` exportiert (gleicher Upload wie Dokumentenverwaltung).
