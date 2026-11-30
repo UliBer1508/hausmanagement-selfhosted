@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import { de } from 'date-fns/locale';
-import { Check } from 'lucide-react';
+import { Check, FileSignature, FileText } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/hooks/use-toast';
 import { useApplyTargetRent, useRentalMarket } from '@/hooks/useRentalMarket';
-import { useRentalDeal, CONTRACT_STATUS_LABEL, type RentalDeal } from '@/hooks/useRentalContracts';
-import { OFFER_STATUS_LABEL } from '@/hooks/useRentalInquiries';
+import { useHouseInventoryForContract, useRentalDeal, CONTRACT_STATUS_LABEL, type RentalDeal } from '@/hooks/useRentalContracts';
+import { OFFER_STATUS_LABEL, useRentalInquiries } from '@/hooks/useRentalInquiries';
+import RentalOfferDialog from '@/components/Tenants/RentalOfferDialog';
+import RentalContractDialog from '@/components/Tenants/RentalContractDialog';
 import { mietobergrenze, preisstufe } from '@/lib/rentalCalc';
 import RentalPriceTiers from './RentalPriceTiers';
 
@@ -21,11 +23,16 @@ import RentalPriceTiers from './RentalPriceTiers';
  * Danach „Als Mieter übernehmen“ (Tab Mieter) → tenant_info gesetzt → die Karte zeigt den Mietvertrag.
  *
  * Kopfzeile = genau eine Quelle: Vertrag/Angebot (useRentalDeal), sonst Zielmiete der Kalkulation.
+ * Seit 30.11.2026 anklickbar: öffnet den Mietvertrag (RentalContractDialog), ohne Vertrag das Angebot
+ * (RentalOfferDialog) — dieselben Dialoge wie im Tab Mieter → Interessenten, kein Doppel.
+ * Beträge mit Vertrag aus dessen Positionen, sonst aus dem Angebot; Stand: Mieterangaben, Inventar.
+ * Unter den Stufen: wo die Miete aus Angebot/Vertrag zwischen den Stufen liegt.
  * Gesperrt wird gegen die rechtliche Obergrenze: erfasst, sonst die geschätzte der letzten Analyse.
  */
 
 interface RentalTierWorkflowProps {
   houseId: string;
+  houseName: string;
   livingAreaSqm: number;
   onOpenCalculation: () => void;
 }
@@ -39,39 +46,112 @@ const Label = ({ children }: { children: React.ReactNode }) => (
   <div className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground mb-1">{children}</div>
 );
 
-/** Kopfzeile aus Angebot/Vertrag */
-const DealHeadline = ({ deal, tierName }: { deal: RentalDeal; tierName: string | null }) => {
+/** Kurze Bezeichnung einer Vertragsposition („Betriebskosten-Akonto (ohne …)“ → „Betriebskosten-Akonto“) */
+const kurzLabel = (s: string) => s.replace(/\s*\(.*\)\s*$/, '').trim();
+
+/**
+ * Kopfzeile aus Angebot/Vertrag (30.11.2026: anklickbar, mit Stand).
+ * Klick öffnet den Mietvertrag, ohne Vertrag das Angebot. Beträge: Positionen des Vertrags,
+ * solange es nur ein Angebot gibt, die Beträge des Angebots.
+ */
+const DealHeadline = ({ deal, tierName, inventoryCount, onOpenOffer, onOpenContract }: {
+  deal: RentalDeal;
+  tierName: string | null;
+  inventoryCount: number | null;
+  onOpenOffer: (() => void) | null;
+  onOpenContract: (() => void) | null;
+}) => {
   const o = deal.offer;
-  const warm = Number(o.rent_month) + Number(o.utilities_month);
+  const c = deal.contract;
+  const positions = c?.values?.positions ?? [];
+  const warm = positions.length
+    ? positions.reduce((s, p) => s + (Number(p.amount) || 0), 0)
+    : Number(o.rent_month) + Number(o.utilities_month);
   const signed = deal.stage === 'signed';
   const title = signed
-    ? `Aktuelle Miete · unterschrieben ${dmy(deal.contract?.signed_at)}`
+    ? `Aktuelle Miete · unterschrieben ${dmy(c?.signed_at)}`
     : deal.stage === 'contract'
-      ? `Mietvertrag ${CONTRACT_STATUS_LABEL[deal.contract!.status]}`
+      ? `Mietvertrag ${CONTRACT_STATUS_LABEL[c!.status]}`
       : `Angebot · ${OFFER_STATUS_LABEL[o.status] ?? o.status}`;
+  const v = c?.values;
+  // Mieterangaben trägt der Mieter selbst ein (Webapp „Mietvertrag unterschreiben“) — kein Fehler
+  const mieterOffen = !!v && !signed && [v.mieter_geburtsdatum, v.mieter_staatsangehoerigkeit, v.mieter_ausweis, v.mieter_email]
+    .some(x => !String(x ?? '').trim());
+  // Inventar: im Entwurf live aus house_inventory, ab „ausgefertigt“ die gespeicherte Kopie
+  const inventar = c ? (c.status === 'draft' ? inventoryCount : (c.inventory?.length ?? 0)) : null;
+  const open = onOpenContract ?? onOpenOffer;
   return (
-    <div className={signed ? 'rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2' : 'rounded-md border border-sky-200 bg-sky-50 px-3 py-2'}>
-      <Label>{title}</Label>
-      <div className="flex justify-between gap-3 text-base">
-        <span className="font-semibold">Warmmiete</span>
-        <span className="font-bold">{eur(warm)} / Monat</span>
-      </div>
-      <div className="text-xs text-muted-foreground">
-        kalt {eur(Number(o.rent_month))} · NK {eur(Number(o.utilities_month))}{o.utilities_mode === 'flat' ? ' pauschal' : ''} · Kaution {eur(Number(o.deposit))}
-      </div>
-      <div className="text-xs mt-0.5">
-        {o.guest_name}{o.move_in ? ` · Einzug ${dmy(o.move_in)}` : ''}{tierName ? ` · Stufe ${tierName}` : ''}
-      </div>
-      {signed && <div className="text-[11px] text-emerald-800 mt-1">Nächster Schritt: Tab Mieter → „Als Mieter übernehmen“.</div>}
+    <div className={signed ? 'rounded-md border border-emerald-200 bg-emerald-50' : 'rounded-md border border-sky-200 bg-sky-50'}>
+      <button
+        type="button"
+        onClick={open ?? undefined}
+        disabled={!open}
+        className="w-full text-left px-3 py-2 rounded-md hover:bg-sky-100/60 disabled:hover:bg-transparent"
+        title={onOpenContract ? 'Mietvertrag öffnen' : onOpenOffer ? 'Angebot öffnen' : undefined}
+      >
+        <Label>{title}</Label>
+        <div className="flex justify-between gap-3 text-base">
+          <span className="font-semibold">Warmmiete</span>
+          <span className="font-bold">{eur(warm)} / Monat</span>
+        </div>
+        <div className="text-xs text-muted-foreground">
+          {positions.length
+            ? positions.map(p => `${kurzLabel(p.label_de)} ${eur(Number(p.amount) || 0)}`).join(' · ')
+            : `kalt ${eur(Number(o.rent_month))} · NK ${eur(Number(o.utilities_month))}${o.utilities_mode === 'flat' ? ' pauschal' : ''}`}
+          {` · Kaution ${eur(Number(v?.kaution || o.deposit))}`}
+        </div>
+        <div className="text-xs mt-0.5">
+          {v?.mieter_name || o.guest_name}{(v?.beginn || o.move_in) ? ` · Einzug ${dmy(v?.beginn || o.move_in)}` : ''}
+          {v?.ende ? ` · bis ${dmy(v.ende)}` : ''}{tierName ? ` · Stufe ${tierName}` : ''}
+        </div>
+        {c && !signed && (
+          <div className="text-[11px] text-slate-600 mt-1 space-y-0.5">
+            {mieterOffen && <div>Mieterangaben: folgen mit der Unterschrift</div>}
+            {inventar !== null && (
+              <div>
+                Inventar: {inventar} Posten{c.status === 'draft' ? ' (wird beim Ausfertigen übernommen)' : ''}
+              </div>
+            )}
+          </div>
+        )}
+        {signed && <div className="text-[11px] text-emerald-800 mt-1">Nächster Schritt: Tab Mieter → „Als Mieter übernehmen“.</div>}
+      </button>
+      {(onOpenOffer || onOpenContract) && (
+        <div className="grid grid-cols-2 gap-2 px-3 pb-2">
+          <Button variant="outline" size="sm" className="h-7 bg-white" disabled={!onOpenOffer} onClick={onOpenOffer ?? undefined}>
+            <FileText className="w-3.5 h-3.5 mr-1" />Angebot
+          </Button>
+          <Button variant="outline" size="sm" className="h-7 bg-white" disabled={!onOpenContract} onClick={onOpenContract ?? undefined}>
+            <FileSignature className="w-3.5 h-3.5 mr-1" />Mietvertrag
+          </Button>
+        </div>
+      )}
     </div>
   );
 };
 
-const RentalTierWorkflow = ({ houseId, livingAreaSqm, onOpenCalculation }: RentalTierWorkflowProps) => {
+/** Wo die Miete aus Angebot/Vertrag zwischen den drei Stufen liegt (Text unter den Kacheln). */
+const lageZwischenStufen = (kalt: number, tiers: { name: string; kalt: number }[]) => {
+  const [u, m, o] = tiers;
+  const lage = kalt < u.kalt ? 'unter der Stufe Untere'
+    : kalt < m.kalt ? 'zwischen Untere und Mitte'
+    : kalt < o.kalt ? 'zwischen Mitte und Obere'
+    : 'über der Stufe Obere';
+  return `Angebot/Vertrag: ${eur(kalt)} kalt – ${lage}`;
+};
+
+const RentalTierWorkflow = ({ houseId, houseName, livingAreaSqm, onOpenCalculation }: RentalTierWorkflowProps) => {
   const { toast } = useToast();
   const { data: market } = useRentalMarket(houseId);
   const { data: deal } = useRentalDeal(houseId);
   const apply = useApplyTargetRent();
+  // Angebot/Vertrag direkt von der Hauskarte öffnen (30.11.2026) — gleiche Dialoge wie im Tab Interessenten
+  const { data: inquiries = [] } = useRentalInquiries();
+  const { data: inventory } = useHouseInventoryForContract(deal?.contract ? houseId : null);
+  const inquiry = deal?.offer.inquiry_id ? inquiries.find(i => i.id === deal.offer.inquiry_id) ?? null : null;
+  const [offerOpen, setOfferOpen] = useState(false);
+  const [contractOpen, setContractOpen] = useState(false);
+  const canOpenContract = !!deal && deal.offer.status === 'accepted';
 
   const calc = market?.calculation ?? null;
   const ai = market?.aiAnalysis ?? null;
@@ -110,7 +190,13 @@ const RentalTierWorkflow = ({ houseId, livingAreaSqm, onOpenCalculation }: Renta
     <div className="space-y-3">
       {/* Kopfzeile: was gerade gilt */}
       {deal ? (
-        <DealHeadline deal={deal} tierName={dealIndex >= 0 ? TIER_NAMES[dealIndex] : null} />
+        <DealHeadline
+          deal={deal}
+          tierName={dealIndex >= 0 ? TIER_NAMES[dealIndex] : null}
+          inventoryCount={inventory ? inventory.length : null}
+          onOpenOffer={inquiry ? () => setOfferOpen(true) : null}
+          onOpenContract={canOpenContract ? () => setContractOpen(true) : null}
+        />
       ) : (
         <div>
           <Label>{targetIndex >= 0 ? `Festgelegt · Stufe ${TIER_NAMES[targetIndex]}` : 'Zielmiete (Kalkulation)'}</Label>
@@ -150,6 +236,9 @@ const RentalTierWorkflow = ({ houseId, livingAreaSqm, onOpenCalculation }: Renta
             onSelect={deal ? undefined : setSelected}
             compact
           />
+          {deal && dealRent !== null && dealIndex < 0 && tiers.length === 3 && (
+            <p className="text-[11px] text-muted-foreground mt-1">{lageZwischenStufen(dealRent, tiers)}</p>
+          )}
           {!deal && chosen && chosen.kalt !== target && (
             <div className="mt-2 space-y-1">
               {overCap && <p className="text-[11px] text-red-800">Stufe {chosen.name} liegt über der rechtlichen Obergrenze.</p>}
@@ -160,6 +249,18 @@ const RentalTierWorkflow = ({ houseId, livingAreaSqm, onOpenCalculation }: Renta
             </div>
           )}
         </div>
+      )}
+      {deal && inquiry && (
+        <RentalOfferDialog open={offerOpen} onOpenChange={setOfferOpen} inquiry={inquiry} houseName={houseName} />
+      )}
+      {deal && canOpenContract && (
+        <RentalContractDialog
+          open={contractOpen}
+          onOpenChange={setContractOpen}
+          offer={deal.offer}
+          guestPhone={inquiry?.guest_phone ?? null}
+          houseName={houseName}
+        />
       )}
     </div>
   );

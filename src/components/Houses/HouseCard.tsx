@@ -20,6 +20,7 @@ import RentalTierWorkflow from './RentalTierWorkflow';
 import RentalCurrentVsAi from './RentalCurrentVsAi';
 import RentalCalculationDialog from '@/components/Tenants/RentalCalculationDialog';
 import { useRentalMarket } from '@/hooks/useRentalMarket';
+import { useRentalDeal, dealPillLabel } from '@/hooks/useRentalContracts';
 import { possibleColdRent } from '@/lib/marketSearch';
 
 /**
@@ -108,6 +109,9 @@ const HouseCard = ({ house, status }: HouseCardProps) => {
   // Leerstand Festvermietung: Zielmiete + Marktmiete (nur dann laden)
   // Festvermietung: Marktdaten laden — leer für die Stufen, vermietet für „aktuell vs. KI“
   const { data: market } = useRentalMarket(house.id, isLongTerm);
+  // Leerstand mit laufendem Angebot/Vertrag: Kopfbalken zeigt den Stand statt „Leer“ (30.11.2026).
+  // Gleicher Query-Key wie in RentalTierWorkflow → keine zweite Abfrage.
+  const { data: deal } = useRentalDeal(house.id, isLongTerm && !hasTenant);
   const currentRent = hasTenant && rent > 0
     ? { cold: rent, additional, since: status?.activeRentSince ?? info?.contract_start ?? null }
     : null;
@@ -237,7 +241,7 @@ const HouseCard = ({ house, status }: HouseCardProps) => {
               kicker={`Miete · ${name}`}
               title={hasTenant ? 'Mietvertrag' : 'Vermietung'}
               gradient={HEADER_GRADIENTS.rent}
-              pill={hasTenant ? (info?.contract_end ? `bis ${fmtShort(info.contract_end)}` : 'Unbefristet') : 'Leer'}
+              pill={hasTenant ? (info?.contract_end ? `bis ${fmtShort(info.contract_end)}` : 'Unbefristet') : deal ? dealPillLabel(deal) : 'Leer'}
               pillColor="#4f46e5"
             />
             <CardContent className="p-3 space-y-3 text-sm flex-1">
@@ -291,7 +295,7 @@ const HouseCard = ({ house, status }: HouseCardProps) => {
               ) : (
                 <div className="space-y-3">
                   {/* Zielmiete → KI-Stufen → Angebot/Vertrag → aktuelle Miete (RentalTierWorkflow.tsx) */}
-                  <RentalTierWorkflow houseId={house.id} livingAreaSqm={livingArea} onOpenCalculation={() => setShowCalculation(true)} />
+                  <RentalTierWorkflow houseId={house.id} houseName={name} livingAreaSqm={livingArea} onOpenCalculation={() => setShowCalculation(true)} />
 
                   {/* Mietpreis Region — wird nur einmal gebraucht, daher eingeklappt */}
                   <Collapsible open={marketOpen} onOpenChange={setMarketOpen} className="rounded-md border border-indigo-100 bg-white">
@@ -326,7 +330,7 @@ const HouseCard = ({ house, status }: HouseCardProps) => {
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => navigate('/', { state: { activeTab: 'Mieter', tenantSubTab: 'interessenten' } })}
+                      onClick={() => navigate('/', { state: { activeTab: 'Mieter', tenantSubTab: 'interessenten', rentalHouseId: house.id } })}
                     >
                       <KeyRound className="w-4 h-4 mr-2" />
                       Interessenten

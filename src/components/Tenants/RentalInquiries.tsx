@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { format, parseISO } from 'date-fns';
-import { Mail, Phone, FileText, Calculator, Loader2, Home, Settings2, ListPlus } from 'lucide-react';
+import { Mail, Phone, FileText, FileSignature, Calculator, Loader2, Home, Settings2, ListPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
@@ -13,6 +13,8 @@ import {
 import RentalOfferDialog from './RentalOfferDialog';
 import RentalCalculationDialog from './RentalCalculationDialog';
 import RentalContractDataDialog from './RentalContractDataDialog';
+import RentalContractDialog from './RentalContractDialog';
+import { CONTRACT_STATUS_LABEL, useRentalContractsByOffer } from '@/hooks/useRentalContracts';
 
 const datum = (iso: string | null) => (iso ? format(parseISO(iso), 'dd.MM.yyyy') : '—');
 
@@ -23,29 +25,44 @@ const datum = (iso: string | null) => (iso ? format(parseISO(iso), 'dd.MM.yyyy')
  * NICHT zu verwechseln mit Dashboard/BookingInquiryAlertBanner (Urlaubsanfragen → Buchung).
  * Seit 29.11.2026 (SQL 77) auch Vormerkungen (kind = 'waitlist'): Website-Warteliste für ein
  * Haus, das zur Zeit vermietet ist, mit „Interesse auch an …“ (interested_house_ids).
+ * Seit 30.11.2026: Filter je Haus (Sprung von der Hauskarte setzt ihn über initialHouseId),
+ * Haus als Badge, Vertragsstand je Angebot mit „Mietvertrag öffnen“ direkt auf der Karte.
+ * Leere E-Mail/Telefon bei angenommenem Angebot = „folgt mit der Unterschrift“ (Mieter trägt sie
+ * in der Webapp ein), sonst „fehlt“.
  */
-const RentalInquiries = () => {
+interface RentalInquiriesProps {
+  /** Vorauswahl Haus (Sprung von der Hauskarte „Vermietung“) */
+  initialHouseId?: string | null;
+}
+
+const RentalInquiries = ({ initialHouseId = null }: RentalInquiriesProps) => {
   const { data: anfragen = [], isLoading } = useRentalInquiries();
   const { data: angebote = [] } = useRentalOffers();
   const { data: houses = [] } = useHouses();
+  const { data: vertraege = {} } = useRentalContractsByOffer();
   const update = useUpdateRentalInquiry();
   const [filter, setFilter] = useState<'open' | 'waitlist' | 'all'>('open');
   const [angebotFuer, setAngebotFuer] = useState<RentalInquiry | null>(null);
   const [kalkHaus, setKalkHaus] = useState<string>('');
   const [kalkOffen, setKalkOffen] = useState(false);
   const [datenOffen, setDatenOffen] = useState(false);
+  const [hausFilter, setHausFilter] = useState<string>(initialHouseId ?? 'all');
+  useEffect(() => { if (initialHouseId) setHausFilter(initialHouseId); }, [initialHouseId]);
+  const [vertragFuer, setVertragFuer] = useState<RentalInquiry | null>(null);
 
   // neuestes Angebot je Anfrage (Liste ist nach created_at absteigend sortiert)
   const angebotZu = (id: string) => angebote.find(o => o.inquiry_id === id);
 
   const sichtbar = useMemo(
-    () => anfragen.filter(a =>
+    () => anfragen.filter(a => hausFilter === 'all' || a.house_id === hausFilter).filter(a =>
       filter === 'all' ||
       (filter === 'waitlist'
         ? istVormerkung(a) && !['rejected', 'closed'].includes(a.status)
         : !['rejected', 'closed'].includes(a.status))),
-    [anfragen, filter]
+    [anfragen, filter, hausFilter]
   );
+  // Häuser, zu denen es Anfragen gibt (Filter)
+  const anfrageHaeuser = houses.filter(h => anfragen.some(a => a.house_id === h.id));
 
   // Offene Vormerkungen + Interesse an weiteren Häusern (Häkchen auf der Website)
   const offeneVormerkungen = anfragen.filter(a => istVormerkung(a) && !['rejected', 'closed'].includes(a.status));
@@ -86,6 +103,13 @@ const RentalInquiries = () => {
             title="Vermieter, Konto, Objekt, Energieausweis, Protokoll – für den Mietvertrag">
             <Settings2 className="h-4 w-4 mr-2" />Vertragsdaten
           </Button>
+          <Select value={hausFilter} onValueChange={setHausFilter}>
+            <SelectTrigger className="w-48" aria-label="Haus filtern"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Alle Häuser</SelectItem>
+              {anfrageHaeuser.map(h => <SelectItem key={h.id} value={h.id}>{h.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
           <Select value={filter} onValueChange={v => setFilter(v as 'open' | 'waitlist' | 'all')}>
             <SelectTrigger className="w-40" aria-label="Filter"><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -125,6 +149,10 @@ const RentalInquiries = () => {
           {sichtbar.map(a => {
             const o = angebotZu(a.id);
             const antwortOffen = o && ['accepted', 'question'].includes(o.status) && !o.response_seen_at;
+            const vertrag = o ? vertraege[o.id] : undefined;
+            const angenommen = o?.status === 'accepted';
+            // Kontakt fehlt: bei angenommenem Angebot trägt ihn der Mieter mit der Unterschrift ein
+            const kontaktLeer = angenommen ? 'folgt mit der Unterschrift' : 'fehlt';
             return (
               <Card key={a.id} className={`p-4 space-y-3 ${a.status === 'new' || antwortOffen ? 'border-primary' : ''}`}>
                 <div className="flex flex-wrap items-start justify-between gap-2">
@@ -138,9 +166,12 @@ const RentalInquiries = () => {
                         </Badge>
                       )}
                     </div>
-                    <div className="text-xs text-muted-foreground flex items-center gap-1.5">
-                      <Home className="h-3.5 w-3.5" />
-                      {a.houses?.name ?? hausName(a.house_id)} · eingegangen {datum(a.created_at)} · {a.language.toUpperCase()}
+                    <div className="text-xs text-muted-foreground flex flex-wrap items-center gap-1.5 mt-1">
+                      <Badge variant="outline" className="gap-1 text-foreground border-indigo-300 bg-indigo-50">
+                        <Home className="h-3.5 w-3.5" />
+                        {a.houses?.name ?? hausName(a.house_id)}
+                      </Badge>
+                      eingegangen {datum(a.created_at)} · {a.language.toUpperCase()}{a.source === 'manuell' ? ' · manuell angelegt' : ''}
                     </div>
                   </div>
                   <Select
@@ -158,12 +189,24 @@ const RentalInquiries = () => {
                 </div>
 
                 <div className="grid sm:grid-cols-2 gap-x-4 gap-y-1 text-sm">
-                  <a href={`mailto:${a.guest_email}`} className="inline-flex items-center gap-1.5 text-primary hover:underline">
-                    <Mail className="h-3.5 w-3.5" />{a.guest_email}
-                  </a>
-                  <a href={`tel:${a.guest_phone}`} className="inline-flex items-center gap-1.5 text-primary hover:underline">
-                    <Phone className="h-3.5 w-3.5" />{a.guest_phone}
-                  </a>
+                  {a.guest_email?.trim() ? (
+                    <a href={`mailto:${a.guest_email}`} className="inline-flex items-center gap-1.5 text-primary hover:underline">
+                      <Mail className="h-3.5 w-3.5" />{a.guest_email}
+                    </a>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                      <Mail className="h-3.5 w-3.5" />E-Mail {kontaktLeer}
+                    </span>
+                  )}
+                  {a.guest_phone?.trim() ? (
+                    <a href={`tel:${a.guest_phone}`} className="inline-flex items-center gap-1.5 text-primary hover:underline">
+                      <Phone className="h-3.5 w-3.5" />{a.guest_phone}
+                    </a>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                      <Phone className="h-3.5 w-3.5" />Telefon {kontaktLeer}
+                    </span>
+                  )}
                   <span>{istVormerkung(a) ? 'Frühester Einzug' : 'Einzug'}: <strong>{istVormerkung(a) && !a.move_in ? 'offen' : datum(a.move_in)}</strong></span>
                   {!istVormerkung(a) && (
                     <span>Dauer: <strong>{a.duration_months ? `${a.duration_months} Monate` : 'länger / offen'}</strong></span>
@@ -195,11 +238,22 @@ const RentalInquiries = () => {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className={`text-xs ${antwortOffen ? 'font-semibold text-primary' : 'text-muted-foreground'}`}>
                     {o ? `Angebot: ${OFFER_STATUS_LABEL[o.status]}` : 'Noch kein Angebot'}
+                    {angenommen && (
+                      <> · Mietvertrag: <strong className="text-foreground">{vertrag ? CONTRACT_STATUS_LABEL[vertrag.status] : 'noch nicht erstellt'}</strong></>
+                    )}
                   </span>
-                  <Button size="sm" variant={o ? 'outline' : 'default'} onClick={() => setAngebotFuer(a)}>
-                    <FileText className="h-4 w-4 mr-1" />
-                    {o ? 'Angebot öffnen' : 'Angebot erstellen'}
-                  </Button>
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" variant={o ? 'outline' : 'default'} onClick={() => setAngebotFuer(a)}>
+                      <FileText className="h-4 w-4 mr-1" />
+                      {o ? 'Angebot öffnen' : 'Angebot erstellen'}
+                    </Button>
+                    {angenommen && (
+                      <Button size="sm" onClick={() => setVertragFuer(a)}>
+                        <FileSignature className="h-4 w-4 mr-1" />
+                        {vertrag ? 'Mietvertrag öffnen' : 'Mietvertrag erstellen'}
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </Card>
             );
@@ -212,6 +266,13 @@ const RentalInquiries = () => {
         onOpenChange={offen => !offen && setAngebotFuer(null)}
         inquiry={angebotFuer}
         houseName={angebotFuer ? (angebotFuer.houses?.name ?? hausName(angebotFuer.house_id)) : ''}
+      />
+      <RentalContractDialog
+        open={!!vertragFuer}
+        onOpenChange={offen => !offen && setVertragFuer(null)}
+        offer={vertragFuer ? angebotZu(vertragFuer.id) ?? null : null}
+        guestPhone={vertragFuer?.guest_phone ?? null}
+        houseName={vertragFuer ? (vertragFuer.houses?.name ?? hausName(vertragFuer.house_id)) : ''}
       />
       <RentalCalculationDialog
         open={kalkOffen}

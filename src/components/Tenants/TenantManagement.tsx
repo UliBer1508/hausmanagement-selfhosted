@@ -17,12 +17,15 @@ import { todayISO } from '@/lib/dateHelpers';
 
 const TenantManagement = () => {
   const [activeTab, setActiveTab] = useState("overview");
+  // Sprung von der Hauskarte „Vermietung“: Interessenten auf dieses Haus filtern (30.11.2026)
+  const [rentalHouseId, setRentalHouseId] = useState<string | null>(null);
   const { data: houses } = useHouses();
   const location = useLocation();
   // Sprung aus dem Hinweis-Banner der Übersicht direkt zu den Interessenten
   useEffect(() => {
-    const sub = (location.state as { tenantSubTab?: string } | null)?.tenantSubTab;
-    if (sub) setActiveTab(sub);
+    const st = location.state as { tenantSubTab?: string; rentalHouseId?: string } | null;
+    if (st?.tenantSubTab) setActiveTab(st.tenantSubTab);
+    setRentalHouseId(st?.rentalHouseId ?? null);
   }, [location.state]);
   const { data: mietanfragen = [] } = useRentalInquiries();
   const { data: mietangebote = [] } = useRentalOffers();
@@ -116,7 +119,7 @@ const TenantManagement = () => {
           </TabsContent>
 
           <TabsContent value="interessenten" className="space-y-6">
-            <RentalInquiries />
+            <RentalInquiries initialHouseId={rentalHouseId} />
           </TabsContent>
         </Tabs>
       </Card>

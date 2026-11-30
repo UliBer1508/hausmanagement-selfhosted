@@ -102,6 +102,26 @@ export const useHouseInventoryForContract = (houseId: string | null) =>
     },
   });
 
+/**
+ * Vertragsstand je Angebot für die Liste „Interessenten“ (30.11.2026): offer_id → Status.
+ * Nur Kopfdaten, kein Vertragstext. Nicht storniert, jüngster Vertrag je Angebot gewinnt.
+ */
+export const useRentalContractsByOffer = () =>
+  useQuery({
+    queryKey: ['rental-contracts-by-offer'],
+    queryFn: async () => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Tabelle nicht in types.ts
+      const { data, error } = await (supabase as any)
+        .from('rental_contracts').select('id, offer_id, status, signed_at, created_at')
+        .neq('status', 'cancelled').order('created_at', { ascending: false });
+      if (error) throw error;
+      const map: Record<string, Pick<RentalContract, 'id' | 'offer_id' | 'status' | 'signed_at'>> = {};
+      for (const c of (data || []) as RentalContract[]) if (!map[c.offer_id]) map[c.offer_id] = c;
+      return map;
+    },
+    refetchInterval: 5 * 60 * 1000,
+  });
+
 /** Aktueller (nicht stornierter) Vertrag zu einem Angebot. */
 export const useRentalContract = (offerId: string | null) =>
   useQuery({
@@ -130,6 +150,7 @@ export const useSaveRentalContract = () => {
     },
     onSuccess: (c) => {
       queryClient.invalidateQueries({ queryKey: ['rental-contract', c.offer_id] });
+      queryClient.invalidateQueries({ queryKey: ['rental-contracts-by-offer'] });
       queryClient.invalidateQueries({ queryKey: ['rental-application', c.offer_id] });
       // Hauskarte „Vermietung“ zeigt den Vertragsstand (useRentalDeal)
       queryClient.invalidateQueries({ queryKey: ['rental-offers', 'deal', c.house_id] });
@@ -180,6 +201,14 @@ export const useRentalDeal = (houseId: string | null, enabled = true) =>
       return { stage, offer, contract };
     },
   });
+
+/** Kurzer Stand für den Kopfbalken der Hauskarte „Vermietung“ (statt „Leer“, 30.11.2026). */
+export const dealPillLabel = (d: RentalDeal): string => {
+  if (d.stage === 'signed') return 'Unterschrieben';
+  if (d.stage === 'contract') return d.contract?.status === 'issued' ? 'Vertrag ausgefertigt' : 'Vertrag Entwurf';
+  if (d.stage === 'accepted') return 'Angebot angenommen';
+  return 'Angebot';
+};
 
 /** Eingaben für „Als Mieter übernehmen“ (Dialog oder automatisch nach der Unterschrift). */
 export interface TakeoverInput {

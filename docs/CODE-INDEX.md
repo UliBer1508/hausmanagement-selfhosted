@@ -363,7 +363,7 @@ aus `weekly_pricing` und AirROI-Regionaldaten aus `market_data_cache`,
 | payments | `TenantPayments.tsx` (+ `CreatePaymentDialog`, `EditPaymentDialog`, `MonthlyPaymentTimeline`) |
 | utilities | Nebenkosten: `UtilityCostsPanel` → `UtilityCostSettings`, `UtilityCostEntry`, `UtilityStatementGenerator` (+ `ExcelUtilityImport`) |
 | analytics | `TenantAnalytics.tsx` (+ `OverallPerformance`, `ObjectPerformanceCard`) |
-| interessenten | `RentalInquiries.tsx` (+ `RentalOfferDialog` → `RentalApplicationPanel`, `RentalContractDialog`, `RentalTenantTakeoverDialog`; `RentalCalculationDialog`, `RentalContractDataDialog`) — Mietanfragen „Wohnen auf Zeit“ von der Website (18.11.2026); seit 29.11.2026 auch Vormerkungen (Filter „Warteliste“, SQL 77) |
+| interessenten | `RentalInquiries.tsx` (+ `RentalOfferDialog` → `RentalApplicationPanel`, `RentalContractDialog`, `RentalTenantTakeoverDialog`; `RentalCalculationDialog`, `RentalContractDataDialog`) — Mietanfragen „Wohnen auf Zeit“ von der Website (18.11.2026); seit 29.11.2026 auch Vormerkungen (Filter „Warteliste“, SQL 77); seit 30.11.2026 Filter je Haus (`initialHouseId` aus `location.state.rentalHouseId`), Haus als Badge, Vertragsstand je Angebot (`useRentalContractsByOffer`) und „Mietvertrag öffnen“ direkt auf der Karte, leere E-Mail/Telefon = „folgt mit der Unterschrift“ (angenommen) bzw. „fehlt“ |
 
 > Nebenkosten-Abrechnungs-PDF: `lib/utilityStatementPdf.ts`.
 
@@ -517,6 +517,12 @@ angeboten bekommt, entscheidet allein `getCategoriesForHouse()` in
    Knopf öffnet `Tenants/RentalCalculationDialog`), **Mietpreis Region** einklappbar
    (letzte `rental_price_analysis`, mögliche Kaltmiete = m² × €/m²), Mietanfragen-Zeile
    = Text des Issues „Leer stehend". Daten: `hooks/useRentalMarket.ts` (Key `['rental-market', houseId]`).
+   **Seit 30.11.2026:** Kopfzeile „Angebot/Mietvertrag …“ (`Houses/RentalTierWorkflow.tsx`) ist anklickbar und öffnet
+   `Tenants/RentalContractDialog` (ohne Vertrag `Tenants/RentalOfferDialog`), dazu Knöpfe „Angebot“ / „Mietvertrag“;
+   Beträge mit Vertrag aus `rental_contracts.values.positions`; Stand „Mieterangaben folgen mit der Unterschrift“,
+   „Inventar: N Posten“ (Entwurf: live `house_inventory`, wird beim Ausfertigen übernommen; ab ausgefertigt die Kopie).
+   Kopfbalken statt „Leer“: `dealPillLabel()` (Angebot / Angebot angenommen / Vertrag Entwurf / Vertrag ausgefertigt /
+   Unterschrieben). Knopf „Interessenten“ übergibt `rentalHouseId` → Filter je Haus in `RentalInquiries`.
    **Preis-Werkzeug je Vermietungsart:** touristisch → `CompetitorAnalysis/CompetitorAnalysisDashboard`
    (Nachtpreise); Festvermietung → `Houses/RentalPriceCheck.tsx` (Kaltmiete je m²).
    Siehe „Marktsuche je Vermietungsart".
