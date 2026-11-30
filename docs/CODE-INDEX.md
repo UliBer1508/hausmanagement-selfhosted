@@ -545,6 +545,7 @@ angeboten bekommt, entscheidet allein `getCategoriesForHouse()` in
   (`check_upcoming_bookings`) — keine zweite Logik.
 - Klick auf einen Punkt springt über `navigate('/', { state: { activeTab, tenantSubTab } })`.
 - Behoben: einzelne „0" unter Miete/Name (React rendert `{0 && …}` — Kaution/Miete 0).
+- Mietvertrags-Karte und Haus-Dialog (Tab Mietvertrag): Link zum unterschriebenen Vertrag `Houses/TenantContractLink.tsx` (30.11.2026) — „Mietvertrag öffnen“ (RentalContractDialog, dort Versand an den Mieter) und „PDF (OneDrive)“; Daten `useHouseSignedContract` (Key `['rental-contract-house-signed', houseId]`).
 - Mietvertrags-Karte: Reihenfolge Warmmiete (fett) · NK-Vorauszahlung · Kaltmiete · „Miete gültig seit" (letzte wirksame Mietänderung, sonst Vertragsbeginn; `activeRentSince`).
 - Status der Mietobjekte bewusst NUR im Häuser-Tab, nicht in der Übersicht (Uli-Vorgabe 22.11.2026).
 
