@@ -7,6 +7,7 @@ import type { RentalDeal } from '@/hooks/useRentalContracts';
  * Zeitschiene der Neuvermietung auf der Hauskarte (30.11.2026, Uli: „Status recht schlecht dargestellt“).
  * Sechs Schritte von „Angebot freigegeben“ bis „Vertrag gültig“, je mit Datum; dazu oben der aktuelle
  * Stand groß und farbig mit dem nächsten Schritt. Daten nur aus useRentalDeal (Angebot + Vertrag).
+ * Der erste offene Schritt ist orange und trägt rechts „als Nächstes · offen“ — er ist NOCH NICHT passiert.
  */
 interface Schritt { titel: string; datum: string | null | undefined; erledigt: boolean }
 
@@ -53,6 +54,12 @@ const RentalDealTimeline = ({ deal }: { deal: RentalDeal }) => {
               {s.titel}
             </span>
             {s.datum && s.erledigt && <span className="text-xs text-muted-foreground">{dmy(s.datum)}</span>}
+            {/* Uli 30.11.2026: orange sah aus wie „schon passiert“ → ausdrücklich als nächster Schritt kennzeichnen */}
+            {istAktuell && (
+              <span className="text-[10px] font-semibold uppercase tracking-wide rounded bg-amber-100 text-amber-800 px-1.5 py-0.5">
+                als Nächstes · offen
+              </span>
+            )}
           </li>
         );
       })}

@@ -64,3 +64,8 @@ Website unverändert: Test trägt keinen Mieter ein → kein „Zur Zeit vermiet
 
 **Prüfung:** `tsc` 166 = 166 (alle in fremden Dateien), `vite build` grün.
 
+## Nachtrag 30.11.2026 (14 Uhr): Zeitschiene eindeutig
+
+Uli las Schritt 4 „Zur Unterschrift gesendet“ (orange) als erledigt, obwohl nur der Testvorgang gesendet war.
+`Houses/RentalDealTimeline.tsx`: der erste offene Schritt trägt rechts „als Nächstes · offen“. tsc 166 = 166, vite build grün.
+
