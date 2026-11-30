@@ -324,6 +324,11 @@ Venediger Chalet geleert. Steuerliche Behandlung mit dem Steuerberater klären (
 - Offen/Hinweis: Kleinreparaturen-Klausel (§ 8) ist bei Verbrauchern ebenfalls angreifbar (Überwälzung von Erhaltungspflichten);
   Energieausweis als Datei (Anhang 4) wird noch nicht mitgeliefert.
 
+## Anstrich bei Auszug (30.11.2026, SQL 82)
+Allgemeine Ausmalpflicht bewusst NICHT (bei Verbrauchern unwirksam, OGH; in DE BGH VIII ZR 308/02). Stattdessen: farbig
+gestrichene/tapezierte Wände stellt der Mieter neutral wieder her (sonst Abzug von der Kaution) und der Zustand des Anstrichs
+bei Einzug steht im Übergabeprotokoll.
+
 ## Offen
 
 1. **Max** lesend: Werkzeug „Mietinteressenten“ (ohne Preise, ohne Annehmen).
