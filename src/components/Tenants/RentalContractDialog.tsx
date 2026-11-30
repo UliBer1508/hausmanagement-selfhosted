@@ -81,7 +81,12 @@ const RentalContractDialog = ({ open, onOpenChange, offer, guestPhone, houseName
   // Werte laden: gespeicherter Vertrag, sonst aus Angebot + Selbstauskunft
   useEffect(() => {
     if (!open || !offer || l4) return;
-    if (vertrag) { setW({ ...startWerte(offer, null, guestPhone ?? null), ...vertrag.values }); return; }
+    if (vertrag) {
+      const basis = { ...startWerte(offer, null, guestPhone ?? null), ...vertrag.values };
+      // Online unterschrieben, noch nicht freigegeben: Angaben des Mieters schon anzeigen (gespeichert werden sie beim Freigeben)
+      setW(vertrag.tenant_input ? mitMieterAngaben(basis, vertrag.tenant_input) : basis);
+      return;
+    }
     (supabase as any).from('rental_applications').select('full_name, birth_date, adults, children')
       .eq('offer_id', offer.id).maybeSingle()
       .then(({ data }: { data: any }) => setW(startWerte(offer, data ?? null, guestPhone ?? null)));
