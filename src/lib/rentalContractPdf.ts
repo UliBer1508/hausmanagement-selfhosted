@@ -11,7 +11,9 @@ import {
  *   vertragPdf()   → Vertrag mit beiden Anhängen
  *   protokollPdf() → nur Anhang 1 + 2 (zum Ausdrucken bei Übergabe/Rückgabe)
  * Online-Unterschrift (30.11.2026, SQL 79): mit `signatures` stehen beide gezeichneten Unterschriften
- * im Unterschriftsfeld, mit `evidence` folgt Anhang 3 „Nachweis der elektronischen Unterschrift“
+ * im Unterschriftsfeld, mit `evidence` folgt Anhang 5 „Nachweis der elektronischen Unterschrift“
+ * (Anhang 3/4 = Ausweis/Energieausweis laut Vorlage). Absätze mit type 'receipt' (Empfangsbestätigung
+ * Kaution, SQL 81) werden als Kasten mit Datum und Unterschriftsfeld gedruckt.
  * (Zeitpunkte, IP, Browser, Prüfwert SHA-256, Angaben des Mieters, Passkopie).
  * Schrift: Helvetica (Standard-Schrift von jsPDF, Zeichensatz Windows-1252). Zeichen außerhalb
  * werden ersetzt (sauber()); ² und ³ zeigt die Standardschrift nicht zuverlässig → „m2“.
@@ -31,7 +33,7 @@ export interface PdfInput {
     landlord: string | null; landlordPlaceDate: string;
     tenant: string | null; tenantPlaceDate: string;
   };
-  /** Anhang 3 — Nachweis der Online-Unterschrift */
+  /** Anhang 5 — Nachweis der Online-Unterschrift */
   evidence?: { rows: [string, string][] };
 }
 
@@ -66,6 +68,14 @@ function fusszeilen(doc: jsPDF, text: string) {
   }
 }
 
+/** Startposition für einen Block, der nicht über zwei Seiten getrennt werden darf (Unterschriftsfelder). */
+const platzFuer = (doc: jsPDF, abstand: number, hoehe: number) => {
+  const start = y(doc) + abstand;
+  if (start + hoehe <= 280) return start;
+  doc.addPage();
+  return 18;
+};
+
 const basis = {
   theme: 'grid' as const,
   margin: { left: RAND, right: RAND, top: 16, bottom: 14 },
@@ -78,12 +88,14 @@ function vertragsteil(doc: jsPDF, c: FilledContract, sig?: PdfInput['signatures'
 
   for (const s of c.sections) {
     // Absätze bis zur Betragsliste sammeln; die Beträge bekommen eine eigene Tabelle
-    const bloecke: { text: { de: string[]; en: string[] } | null; positions?: { de: string; en: string } }[] = [];
+    const bloecke: { text: { de: string[]; en: string[] } | null; positions?: { de: string; en: string }; receipt?: { de: string; en: string } }[] = [];
     let aktuell = { de: [] as string[], en: [] as string[] };
     for (const p of s.paragraphs) {
-      if (p.type === 'positions') {
+      if (p.type === 'positions' || p.type === 'receipt') {
         bloecke.push({ text: aktuell });
-        bloecke.push({ text: null, positions: { de: p.de, en: p.en } });
+        bloecke.push(p.type === 'positions'
+          ? { text: null, positions: { de: p.de, en: p.en } }
+          : { text: null, receipt: { de: p.de, en: p.en } });
         aktuell = { de: [], en: [] };
       } else {
         aktuell.de.push(p.de); aktuell.en.push(p.en);
@@ -107,6 +119,23 @@ function vertragsteil(doc: jsPDF, c: FilledContract, sig?: PdfInput['signatures'
              { content: 'Total per month', styles: { fontStyle: 'bold' } }, { content: geld(c.total, 'en'), styles: { fontStyle: 'bold' } }],
           ],
           columnStyles: { 0: { cellWidth: 61 }, 1: { cellWidth: 30, halign: 'right' }, 2: { cellWidth: 61 }, 3: { cellWidth: 30, halign: 'right' } },
+        });
+        continue;
+      }
+      if (b.receipt) {
+        // Empfangsbestätigung Kaution: eigener Kasten, genug Platz zum Unterschreiben (Uli 30.11.2026)
+        autoTable(doc, {
+          ...basis,
+          startY: platzFuer(doc, 2, 52),
+          rowPageBreak: 'avoid',
+          body: [
+            [{ content: sauber(b.receipt.de), styles: { fontStyle: 'bold' } }, { content: sauber(b.receipt.en), styles: { fontStyle: 'bold' } }],
+            ['Ort, Datum / Place, date:', ''],
+            ['Unterschrift Vermieter / Landlord\'s signature:', ''],
+          ],
+          columnStyles: { 0: { cellWidth: 91 }, 1: { cellWidth: 91 } },
+          didParseCell: (d) => { if (d.section === 'body' && d.row.index > 0) d.cell.styles.minCellHeight = d.row.index === 2 ? 22 : 11; },
+          tableLineColor: BRAUN, tableLineWidth: 0.4,
         });
         continue;
       }
@@ -134,7 +163,7 @@ function vertragsteil(doc: jsPDF, c: FilledContract, sig?: PdfInput['signatures'
 
   autoTable(doc, {
     ...basis,
-    startY: y(doc) + 4,
+    startY: platzFuer(doc, 4, 58),
     rowPageBreak: 'avoid',
     head: [['', 'Vermieter / Landlord', 'Mieter / Tenant']],
     body: [
@@ -142,7 +171,9 @@ function vertragsteil(doc: jsPDF, c: FilledContract, sig?: PdfInput['signatures'
       ['Unterschrift / Signature', '', ''],
     ],
     columnStyles: { 0: { cellWidth: 46 }, 1: { cellWidth: 68 }, 2: { cellWidth: 68 } },
-    bodyStyles: { minCellHeight: sig ? 24 : 14 },
+    // Genug Platz zum Unterschreiben auf Papier (Uli 30.11.2026): Ort/Datum 12 mm, Unterschrift 28 mm
+    didParseCell: (d) => { if (d.section === 'body') d.cell.styles.minCellHeight = d.row.index === 1 ? 28 : 12; },
+    tableLineColor: BRAUN, tableLineWidth: 0.4,
     didDrawCell: (d) => {
       if (!sig || d.section !== 'body' || d.row.index !== 1 || d.column.index === 0) return;
       const bild = d.column.index === 1 ? sig.landlord : sig.tenant;
@@ -159,7 +190,7 @@ function vertragsteil(doc: jsPDF, c: FilledContract, sig?: PdfInput['signatures'
   });
   if (sig) {
     doc.setFont('helvetica', 'italic'); doc.setFontSize(7.5); doc.setTextColor(90);
-    doc.text(sauber('Elektronisch unterschrieben, Nachweis in Anhang 3. / Signed electronically, evidence in Annex 3.'), RAND, y(doc) + 4);
+    doc.text(sauber('Elektronisch unterschrieben, Nachweis in Anhang 5. / Signed electronically, evidence in Annex 5.'), RAND, y(doc) + 4);
   }
 }
 
@@ -258,8 +289,8 @@ function protokollteil(doc: jsPDF, inp: PdfInput, mitNeuerSeite: boolean) {
 
 function nachweisteil(doc: jsPDF, ev: NonNullable<PdfInput['evidence']>) {
   doc.addPage();
-  const start = kopf(doc, 'ANHANG 3: NACHWEIS DER ELEKTRONISCHEN UNTERSCHRIFT',
-    'ANNEX 3: EVIDENCE OF THE ELECTRONIC SIGNATURE – erstellt von der Hausverwaltung Steinbock Chalets');
+  const start = kopf(doc, 'ANHANG 5: NACHWEIS DER ELEKTRONISCHEN UNTERSCHRIFT',
+    'ANNEX 5: EVIDENCE OF THE ELECTRONIC SIGNATURE – erstellt von der Hausverwaltung Steinbock Chalets');
   autoTable(doc, {
     ...basis, startY: start,
     body: ev.rows.map(([k, v]) => [sauber(k), sauber(v)]),

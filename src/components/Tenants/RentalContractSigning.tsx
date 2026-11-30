@@ -187,7 +187,7 @@ const RentalContractSigning = ({
           </Button>
           {!landlordSignature && <p className="text-xs text-amber-800">Zuerst Ihre Unterschrift zeichnen und speichern.</p>}
           <p className="text-xs text-muted-foreground">
-            Freigeben erzeugt das PDF mit beiden Unterschriften und dem Nachweis (Anhang 3), legt Vertrag und
+            Freigeben erzeugt das PDF mit beiden Unterschriften und dem Nachweis (Anhang 5), legt Vertrag und
             Übergabeprotokoll in OneDrive ab und trägt den Mieter beim Haus ein.
           </p>
         </>

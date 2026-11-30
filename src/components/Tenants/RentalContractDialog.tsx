@@ -59,7 +59,7 @@ const herunterladen = (blob: Blob, name: string) => {
  * automatisch beim Haus eingetragen (useTakeOverTenant, Werte aus uebernahmeAusVertrag), außer
  * dort steht schon ein anderer Mieter — dann bleibt „Als Mieter übernehmen“ im Angebot.
  * Seit 30.11.2026 (SQL 79) zusätzlich ONLINE: „Zur Unterschrift senden“ → Mieter unterschreibt auf
- * seiner Angebotsseite → „Freigeben und ablegen“ (PDF mit beiden Unterschriften + Anhang 3 Nachweis)
+ * seiner Angebotsseite → „Freigeben und ablegen“ (PDF mit beiden Unterschriften + Anhang 5 Nachweis)
  * → gleiche automatische Übernahme. Anzeige: RentalContractSigning.
  */
 const RentalContractDialog = ({ open, onOpenChange, offer, guestPhone, houseName, onTakenOver }: RentalContractDialogProps) => {

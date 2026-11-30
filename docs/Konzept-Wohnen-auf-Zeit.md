@@ -311,6 +311,19 @@ Uli: Der Mieter zahlt keine Umsatzsteuer zusätzlich und soll davon nichts sehen
 Absatz „Umsatzsteuer“ erscheint nur, wenn unter Vertragsdaten ein Hinweis steht (`when: 'ust_hinweis'`); beim
 Venediger Chalet geleert. Steuerliche Behandlung mit dem Steuerberater klären (keine Steuerberatung).
 
+## Vertragstext-Überarbeitung (30.11.2026, SQL 81) — Entscheidungen Uli (keine Rechtsberatung)
+- **Wertsicherung:** beidseitig (OGH-Zweiseitigkeitsgebot, sonst Risiko Unwirksamkeit der ganzen Klausel), Hauptmietzins
+  und Garagenmiete sinken aber nie unter die Beträge bei Mietbeginn. Uli wollte „nur Erhöhung“ — nach Hinweis so entschieden.
+- **Kaution:** nicht verzinst, kein gesondertes Konto. Rückzahlung nach Abzug aller offenen Zahlungen und der
+  Renovierungskosten für Schäden/Abnutzung über den vertragsgemäßen Gebrauch hinaus (gewöhnliche Abnutzung bleibt beim
+  Vermieter, OGH RS0020760).
+- **Empfangsbestätigung Kaution** (Barzahlung): eigener Absatz `type: 'receipt'` → im PDF Kasten mit Ort/Datum und
+  Unterschriftsfeld (22 mm); auf der Website Kasten mit Hinweis „bei Schlüsselübergabe“.
+- **Unterschriftsfeld Vertrag:** 28 mm hoch, Rahmen; Unterschriftsfeld und Quittung werden nie über zwei Seiten getrennt.
+- **Anhänge:** 1 Protokoll, 2 Inventar, 3 Ausweis, 4 Energieausweis, 5 Nachweis elektronische Unterschrift.
+- Offen/Hinweis: Kleinreparaturen-Klausel (§ 8) ist bei Verbrauchern ebenfalls angreifbar (Überwälzung von Erhaltungspflichten);
+  Energieausweis als Datei (Anhang 4) wird noch nicht mitgeliefert.
+
 ## Offen
 
 1. **Max** lesend: Werkzeug „Mietinteressenten“ (ohne Preise, ohne Annehmen).

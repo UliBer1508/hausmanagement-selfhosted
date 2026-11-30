@@ -78,7 +78,8 @@ const DealHeadline = ({ deal, tierName, inventoryCount, onOpenOffer, onOpenContr
   const mieterOffen = !!v && !signed && [v.mieter_geburtsdatum, v.mieter_staatsangehoerigkeit, v.mieter_ausweis, v.mieter_email]
     .some(x => !String(x ?? '').trim());
   // Inventar: im Entwurf live aus house_inventory, ab „ausgefertigt“ die gespeicherte Kopie
-  const inventar = c ? (c.status === 'draft' ? inventoryCount : (c.inventory?.length ?? 0)) : null;
+  // Zur Unterschrift gesendet: Kopie ist schon im Vertrag gespeichert
+  const inventar = c ? (c.status === 'draft' && !c.sign_status ? inventoryCount : (c.inventory?.length ?? 0)) : null;
   const open = onOpenContract ?? onOpenOffer;
   return (
     <div className={signed ? 'rounded-md border border-emerald-200 bg-emerald-50' : 'rounded-md border border-sky-200 bg-sky-50'}>
@@ -109,7 +110,7 @@ const DealHeadline = ({ deal, tierName, inventoryCount, onOpenOffer, onOpenContr
             {mieterOffen && <div>Mieterangaben: folgen mit der Unterschrift</div>}
             {inventar !== null && (
               <div>
-                Inventar: {inventar} Posten{c.status === 'draft' ? ' (wird beim Ausfertigen übernommen)' : ''}
+                Inventar: {inventar} Posten{c.status === 'draft' && !c.sign_status ? ' (wird beim Senden bzw. Ausfertigen übernommen)' : ' (Anhang 2 im Vertrag)'}
               </div>
             )}
           </div>
