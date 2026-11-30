@@ -19,7 +19,8 @@ import { de as deLocale, enGB } from 'date-fns/locale';
 
 export type Lang = 'de' | 'en';
 
-export interface TemplateParagraph { de: string; en: string; when?: string; type?: 'positions' }
+/** type: 'positions' = Betragstabelle, 'receipt' = Empfangsbestätigung Kaution (im PDF Kasten mit Unterschriftsfeld, SQL 81) */
+export interface TemplateParagraph { de: string; en: string; when?: string; type?: 'positions' | 'receipt' }
 export interface TemplateSection { title_de: string; title_en: string; paragraphs: TemplateParagraph[] }
 export interface BiText { de: string; en: string }
 export interface ContractTemplateContent {
@@ -336,7 +337,7 @@ const sichtbar = (when: string | undefined, werte: Record<string, string>) => {
   return nicht ? !gesetzt : gesetzt;
 };
 
-export interface FilledParagraph { key: string; de: string; en: string; type?: 'positions'; edited?: boolean }
+export interface FilledParagraph { key: string; de: string; en: string; type?: 'positions' | 'receipt'; edited?: boolean }
 export interface FilledSection { title_de: string; title_en: string; paragraphs: FilledParagraph[] }
 
 export interface FilledContract {
@@ -361,7 +362,8 @@ export function ausfuellen(t: ContractTemplateContent, v: ContractValues, h: Hou
         if (p.type === 'positions') return { key, type: 'positions' as const, de: p.de, en: p.en };
         const o = v.overrides[key];
         if (o) return { key, de: o.de, en: o.en, edited: true };
-        return { key, de: einsetzen(p.de, werte, 'de', fehlt), en: einsetzen(p.en, werte, 'en', fehlt) };
+        const filled = { key, de: einsetzen(p.de, werte, 'de', fehlt), en: einsetzen(p.en, werte, 'en', fehlt) };
+        return p.type === 'receipt' ? { ...filled, type: 'receipt' as const } : filled;
       }),
   }));
   if (!v.positions.length || summe(v.positions) <= 0) fehlt.add('positionen');

@@ -180,6 +180,10 @@ Details: `docs/Konzept-Wohnen-auf-Zeit.md`.
 SQL 80 (30.11.2026): Absatz „Umsatzsteuer: {{ust_hinweis}}.“ in allen Vorlagen nur noch mit Bedingung `when = 'ust_hinweis'`;
 Venediger Chalet ohne USt-Hinweis (Uli: Mieter zahlt keine USt zusätzlich). Ausgefertigte Verträge unverändert.
 
+SQL 81 (30.11.2026): Vorlagen-Texte Kaution (nicht verzinst, kein gesondertes Konto, Abzug aller offenen Zahlungen und
+Renovierungskosten über den vertragsgemäßen Gebrauch hinaus), Wertsicherung beidseitig mit Untergrenze Anfangsmiete (316),
+Empfangsbestätigung als Absatz `type: 'receipt'` (316), Anhang 5 = Nachweis elektronische Unterschrift.
+
 ## Website-Kalender — `public_availability` (SQL 78, 29.11.2026)
 
 Die View `public_availability` (nur `house_id`, `check_in`, `check_out`, `status` der Buchungen
