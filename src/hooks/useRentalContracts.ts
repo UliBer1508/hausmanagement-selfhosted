@@ -6,6 +6,7 @@ import type { TenantInfo } from '@/types';
 import type { RentalOffer } from '@/hooks/useRentalInquiries';
 import type {
   ContractTemplateContent, ContractValues, HouseContractData, InventoryItem, ProtocolRow, BiText, FilledContract,
+  MieterInput,
 } from '@/lib/rentalContract';
 
 /**
@@ -37,7 +38,30 @@ export interface RentalContract {
   signed_at: string | null;
   created_at: string;
   updated_at: string;
+  /** Online-Unterschrift (SQL 79) — fehlen vor SQL 79 */
+  sign_status?: SignStatus | null;
+  sign_sent_at?: string | null;
+  tenant_sections?: FilledContract | null;
+  tenant_input?: Partial<MieterInput> | null;
+  tenant_signature?: string | null;
+  tenant_signed_at?: string | null;
+  tenant_signed_meta?: TenantSignedMeta | null;
 }
+
+/** Online-Unterschrift: null = nicht versendet, sent = Link aktiv, signed_by_tenant = Freigabe offen */
+export type SignStatus = 'sent' | 'signed_by_tenant';
+
+export interface TenantSignedMeta {
+  server_time: string; ip: string | null; user_agent: string | null; language?: string;
+  hash_sha256: string; read_confirmed: boolean; energy_confirmed: boolean; id_documents: string[];
+}
+
+/** Vertragsstand in Worten — inkl. Online-Unterschrift (Hauskarte, Interessenten, Dialog). */
+export const contractStatusText = (c: Pick<RentalContract, 'status' | 'sign_status'>) =>
+  c.status === 'signed' ? CONTRACT_STATUS_LABEL.signed
+    : c.sign_status === 'signed_by_tenant' ? 'vom Mieter unterschrieben – Freigabe offen'
+    : c.sign_status === 'sent' ? 'zur Unterschrift gesendet'
+    : CONTRACT_STATUS_LABEL[c.status];
 
 export const CONTRACT_STATUS_LABEL: Record<ContractStatus, string> = {
   draft: 'Entwurf',
@@ -88,6 +112,35 @@ export const useSaveHouseContractData = () => {
   });
 };
 
+/** Unterschrift des Vermieters je Haus speichern (SQL 79, einmal zeichnen). */
+export const useSaveLandlordSignature = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ houseId, signature }: { houseId: string; signature: string | null }) => {
+      const { data, error } = await (supabase as any)
+        .from('rental_contract_house_data').update({ landlord_signature: signature }).eq('house_id', houseId).select('house_id');
+      if (error) throw error;
+      if (!data || data.length === 0) throw new Error('Keine Vertragsdaten für dieses Haus – zuerst „Vertragsdaten“ speichern.');
+    },
+    onSuccess: (_d, v) => queryClient.invalidateQueries({ queryKey: ['rental-contract-house-data', v.houseId] }),
+  });
+};
+
+/** Vom Mieter hochgeladene Passkopien (Art „Ausweis“, Dateiname „Ausweis - …“, wie rental-portal). */
+export const useOfferIdDocuments = (offerId: string | null) =>
+  useQuery({
+    queryKey: ['rental-offer-id-docs', offerId],
+    enabled: !!offerId,
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from('document_links').select('documents(id, file_name, onedrive_web_url)')
+        .eq('entity_type', 'mietangebot').eq('entity_id', offerId);
+      if (error) throw error;
+      return ((data || []) as { documents: { id: string; file_name: string; onedrive_web_url: string | null } | null }[])
+        .map(l => l.documents).filter((d): d is NonNullable<typeof d> => !!d && d.file_name.startsWith('Ausweis - '));
+    },
+  });
+
 /** Inventar des Hauses für Anhang 2 — ohne Mustereinträge (is_template). */
 export const useHouseInventoryForContract = (houseId: string | null) =>
   useQuery({
@@ -112,10 +165,10 @@ export const useRentalContractsByOffer = () =>
     queryFn: async () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Tabelle nicht in types.ts
       const { data, error } = await (supabase as any)
-        .from('rental_contracts').select('id, offer_id, status, signed_at, created_at')
+        .from('rental_contracts').select('id, offer_id, status, sign_status, signed_at, created_at')
         .neq('status', 'cancelled').order('created_at', { ascending: false });
       if (error) throw error;
-      const map: Record<string, Pick<RentalContract, 'id' | 'offer_id' | 'status' | 'signed_at'>> = {};
+      const map: Record<string, Pick<RentalContract, 'id' | 'offer_id' | 'status' | 'sign_status' | 'signed_at'>> = {};
       for (const c of (data || []) as RentalContract[]) if (!map[c.offer_id]) map[c.offer_id] = c;
       return map;
     },
@@ -205,6 +258,8 @@ export const useRentalDeal = (houseId: string | null, enabled = true) =>
 /** Kurzer Stand für den Kopfbalken der Hauskarte „Vermietung“ (statt „Leer“, 30.11.2026). */
 export const dealPillLabel = (d: RentalDeal): string => {
   if (d.stage === 'signed') return 'Unterschrieben';
+  if (d.contract?.sign_status === 'signed_by_tenant') return 'Unterschrift prüfen';
+  if (d.contract?.sign_status === 'sent') return 'Zur Unterschrift';
   if (d.stage === 'contract') return d.contract?.status === 'issued' ? 'Vertrag ausgefertigt' : 'Vertrag Entwurf';
   if (d.stage === 'accepted') return 'Angebot angenommen';
   return 'Angebot';

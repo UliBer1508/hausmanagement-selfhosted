@@ -268,6 +268,38 @@ so sieht Uli, wie groß das Interesse an Wald für längere Aufenthalte ist, bev
 - **E-Mail:** `rental-portal` → „Neue Vormerkung (Warteliste) – <Haus>“ (Edge Function neu bereitstellen).
 - Website-Seite: `web-takeover-buddy/docs/WEBSITE-MASTER.md` Abschnitt 5h.
 
+## Paket F (30.11.2026, SQL 79): Mietvertrag online ausfüllen und unterschreiben
+
+Ziel (Uli): in EINER Sitzung lädt der Mieter die Passkopie hoch, trägt seine Angaben ein und
+unterschreibt – ohne DocuSign, mit wenig Aufwand. Signaturart: einfache elektronische Signatur
+(eIDAS) mit Nachweis; zusätzlich Papier bei der Schlüsselübergabe (keine Rechtsberatung).
+
+Ablauf:
+1. Hausverwaltung → Mietvertrag-Dialog → **„Zur Unterschrift senden“** (`RentalContractSigning`):
+   Vertragstext wird mit Markern `⟦mieter_…⟧` für die Mieterangaben in
+   `rental_contracts.tenant_sections` gespeichert (`mitMieterMarkern()` in `lib/rentalContract.ts`),
+   dazu Protokoll und Inventar; `sign_status = 'sent'`, Text gesperrt. Link = Angebotsseite des Mieters
+   (`rentalOfferLink`). „Zurückholen“ setzt `sign_status` wieder auf leer.
+2. Website `/angebot/<token>` → Schritt **„Mietvertrag unterschreiben“** (`OfferContractSign.tsx`,
+   ersetzt dort Selbstauskunft/Unterlagen): Passkopie (Upload Art „id“, wie Teil 2), Angaben
+   (Name, Geburtsdatum, Staatsangehörigkeit, Pass-Nr., Anschrift, E-Mail, Telefon, weitere Bewohner),
+   Vertrag lesen, Energieausweis-Werte, zwei Häkchen, Unterschrift mit Finger/Maus.
+3. `rental-portal` **`signContract`**: prüft Pflichtfelder, Passkopie (Dateiname „Ausweis - …“),
+   Häkchen und Unterschrift; setzt die Angaben **hier** in den Text ein (`mieterEinsetzen` — EINE Stelle;
+   die Website ersetzt nur zur Vorschau); speichert `tenant_input`, `tenant_signature` (PNG),
+   `tenant_signed_at`, `tenant_signed_meta` (Serverzeit, IP, Browser, SHA-256 über Text+Beträge+Angaben),
+   `sign_status = 'signed_by_tenant'`; Mail an Uli.
+4. Hausverwaltung: Angaben, Passkopie, Unterschrift, Nachweis prüfen; eigene Unterschrift einmal je
+   Haus zeichnen (`rental_contract_house_data.landlord_signature`) → **„Freigeben und ablegen“**:
+   PDF mit beiden Unterschriften + **Anhang 3 Nachweis** (`lib/rentalContractPdf.ts`), Vertrag und
+   Übergabeprotokoll nach OneDrive, `status = 'signed'`, Angaben in `values` (`mitMieterAngaben()`),
+   danach automatische Mieterübernahme wie Paket D2 (Anschrift → `tenant_info.tenant_address`).
+
+Markerliste an ZWEI Stellen gemeinsam ändern: `MIETER_FELDER` in `lib/rentalContract.ts` und in
+`supabase/functions/rental-portal/index.ts` (Website-Formular `OfferContractSign.tsx` ebenfalls).
+Bewusst weggelassen (Aufwand): Bestätigungscode per E-Mail, Abgleich Ausweisnummer mit Foto (prüft Uli
+beim Freigeben), Standort, Energieausweis als Datei (nur Werte). Tests: `src/test/rentalContractSigning.test.ts`.
+
 ## Offen
 
 1. **Max** lesend: Werkzeug „Mietinteressenten“ (ohne Preise, ohne Annehmen).

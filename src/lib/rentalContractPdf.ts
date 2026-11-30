@@ -10,6 +10,9 @@ import {
  * Anhang 1 Übergabe- und Rückgabeprotokoll, Anhang 2 Inventarliste.
  *   vertragPdf()   → Vertrag mit beiden Anhängen
  *   protokollPdf() → nur Anhang 1 + 2 (zum Ausdrucken bei Übergabe/Rückgabe)
+ * Online-Unterschrift (30.11.2026, SQL 79): mit `signatures` stehen beide gezeichneten Unterschriften
+ * im Unterschriftsfeld, mit `evidence` folgt Anhang 3 „Nachweis der elektronischen Unterschrift“
+ * (Zeitpunkte, IP, Browser, Prüfwert SHA-256, Angaben des Mieters, Passkopie).
  * Schrift: Helvetica (Standard-Schrift von jsPDF, Zeichensatz Windows-1252). Zeichen außerhalb
  * werden ersetzt (sauber()); ² und ³ zeigt die Standardschrift nicht zuverlässig → „m2“.
  */
@@ -23,6 +26,13 @@ export interface PdfInput {
   inventory: InventoryGroup[];
   tenantName: string; start: string; end: string; // bereits formatiert (dd.MM.yyyy)
   footer: string;                                   // z. B. „Mietvertrag VS 316 – Max Muster“
+  /** Online-Unterschrift: PNG data-URLs und Ort/Datum je Seite (bereits formatiert) */
+  signatures?: {
+    landlord: string | null; landlordPlaceDate: string;
+    tenant: string | null; tenantPlaceDate: string;
+  };
+  /** Anhang 3 — Nachweis der Online-Unterschrift */
+  evidence?: { rows: [string, string][] };
 }
 
 const RAND = 14;
@@ -63,7 +73,7 @@ const basis = {
   headStyles: { fillColor: HELL, textColor: BRAUN, fontStyle: 'bold' as const },
 };
 
-function vertragsteil(doc: jsPDF, c: FilledContract) {
+function vertragsteil(doc: jsPDF, c: FilledContract, sig?: PdfInput['signatures']) {
   let start = kopf(doc, `${c.title_de}  /  ${c.title_en}`, c.subtitle);
 
   for (const s of c.sections) {
@@ -127,10 +137,30 @@ function vertragsteil(doc: jsPDF, c: FilledContract) {
     startY: y(doc) + 4,
     rowPageBreak: 'avoid',
     head: [['', 'Vermieter / Landlord', 'Mieter / Tenant']],
-    body: [['Ort, Datum / Place, date', '', ''], ['Unterschrift / Signature', '', '']],
+    body: [
+      ['Ort, Datum / Place, date', sauber(sig?.landlordPlaceDate ?? ''), sauber(sig?.tenantPlaceDate ?? '')],
+      ['Unterschrift / Signature', '', ''],
+    ],
     columnStyles: { 0: { cellWidth: 46 }, 1: { cellWidth: 68 }, 2: { cellWidth: 68 } },
-    bodyStyles: { minCellHeight: 14 },
+    bodyStyles: { minCellHeight: sig ? 24 : 14 },
+    didDrawCell: (d) => {
+      if (!sig || d.section !== 'body' || d.row.index !== 1 || d.column.index === 0) return;
+      const bild = d.column.index === 1 ? sig.landlord : sig.tenant;
+      if (!bild) return;
+      // Seitenverhältnis des Zeichenfelds (3:1) beibehalten, mittig in die Zelle
+      const h = Math.min(d.cell.height - 3, (d.cell.width - 6) / 3);
+      const w = h * 3;
+      try {
+        doc.addImage(bild, 'PNG', d.cell.x + (d.cell.width - w) / 2, d.cell.y + (d.cell.height - h) / 2, w, h);
+      } catch (e) {
+        console.error('[rentalContractPdf] Unterschrift', e);
+      }
+    },
   });
+  if (sig) {
+    doc.setFont('helvetica', 'italic'); doc.setFontSize(7.5); doc.setTextColor(90);
+    doc.text(sauber('Elektronisch unterschrieben, Nachweis in Anhang 3. / Signed electronically, evidence in Annex 3.'), RAND, y(doc) + 4);
+  }
 }
 
 function protokollteil(doc: jsPDF, inp: PdfInput, mitNeuerSeite: boolean) {
@@ -226,10 +256,28 @@ function protokollteil(doc: jsPDF, inp: PdfInput, mitNeuerSeite: boolean) {
   });
 }
 
+function nachweisteil(doc: jsPDF, ev: NonNullable<PdfInput['evidence']>) {
+  doc.addPage();
+  const start = kopf(doc, 'ANHANG 3: NACHWEIS DER ELEKTRONISCHEN UNTERSCHRIFT',
+    'ANNEX 3: EVIDENCE OF THE ELECTRONIC SIGNATURE – erstellt von der Hausverwaltung Steinbock Chalets');
+  autoTable(doc, {
+    ...basis, startY: start,
+    body: ev.rows.map(([k, v]) => [sauber(k), sauber(v)]),
+    columnStyles: { 0: { cellWidth: 62, fontStyle: 'bold' }, 1: { cellWidth: 120 } },
+    styles: { ...basis.styles, fontSize: 8.5 },
+  });
+  doc.setFont('helvetica', 'italic'); doc.setFontSize(7.5); doc.setTextColor(80);
+  doc.text(doc.splitTextToSize(sauber(
+    'Der Prüfwert (SHA-256) wurde beim Unterschreiben über den angezeigten Vertragstext, die Beträge und die Angaben des Mieters berechnet. ' +
+    'Jede spätere Änderung ergibt einen anderen Wert. / The checksum (SHA-256) was computed at signing over the displayed contract text, amounts and tenant details; any later change produces a different value.',
+  ), 182), RAND, y(doc) + 5);
+}
+
 export function vertragPdf(inp: PdfInput): Blob {
   const doc = neu();
-  vertragsteil(doc, inp.contract);
+  vertragsteil(doc, inp.contract, inp.signatures);
   protokollteil(doc, inp, true);
+  if (inp.evidence) nachweisteil(doc, inp.evidence);
   fusszeilen(doc, inp.footer);
   return doc.output('blob');
 }
