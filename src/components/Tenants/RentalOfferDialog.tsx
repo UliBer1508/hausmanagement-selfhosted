@@ -15,7 +15,7 @@ import { OFFER_STATUS_LABEL, rentalOfferLink, RentalInquiry, RentalOffer } from 
 import RentalApplicationPanel from "./RentalApplicationPanel";
 import RentalTenantTakeoverDialog from "./RentalTenantTakeoverDialog";
 import RentalContractDialog from "./RentalContractDialog";
-import { CONTRACT_STATUS_LABEL, useRentalContract } from "@/hooks/useRentalContracts";
+import { contractStatusText, useRentalContract } from "@/hooks/useRentalContracts";
 
 /** Vorlage Konditionen — wird beim ersten Angebot eingesetzt und ist frei änderbar. */
 const VORLAGE_DE = [
@@ -239,8 +239,8 @@ const RentalOfferDialog = ({ open, onOpenChange, inquiry, houseName }: RentalOff
             {angebot?.status === "accepted" && (
               <p className="flex flex-wrap items-center gap-2 text-sm rounded-lg border p-2.5">
                 <FileSignature className="h-4 w-4 text-primary" />
-                Mietvertrag: <strong>{vertrag ? CONTRACT_STATUS_LABEL[vertrag.status] : "noch nicht erstellt"}</strong>
-                {vertrag?.status !== "signed" && <span className="text-xs text-muted-foreground">— nach dem Hochladen der Unterschrift wird der Mieter automatisch eingetragen.</span>}
+                Mietvertrag: <strong>{vertrag ? contractStatusText(vertrag) : "noch nicht erstellt"}</strong>
+                {vertrag?.status !== "signed" && <span className="text-xs text-muted-foreground">— nach der Unterschrift (online freigegeben oder Scan hochgeladen) wird der Mieter automatisch eingetragen.</span>}
               </p>
             )}
 

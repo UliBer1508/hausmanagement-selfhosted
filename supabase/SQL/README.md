@@ -171,6 +171,10 @@ SQL 77 (29.11.2026, Warteliste): Funktion `get_rented_houses()` (security define
 mit eingetragenem Mieter — für „Zur Zeit vermietet“ auf der Website), Spalten `rental_inquiries.kind`
 (`inquiry`/`waitlist`) und `interested_house_ids`; `move_in` nur bei Vormerkungen leer erlaubt. Keine neuen Trigger —
 `rental_inquiry_notify` schickt auch für Vormerkungen eine Mail (eigener Betreff in `rental-portal`).
+SQL 79 (30.11.2026, Online-Unterschrift): Spalten in `rental_contracts` (`sign_status` sent/signed_by_tenant,
+`sign_sent_at`, `tenant_sections`, `tenant_input`, `tenant_signature`, `tenant_signed_at`, `tenant_signed_meta`) und
+`rental_contract_house_data.landlord_signature`. Keine Trigger, keine neue Tabelle; Kunde nur über `rental-portal`
+(`getContract`/`signContract`, service_role).
 Details: `docs/Konzept-Wohnen-auf-Zeit.md`.
 
 ## Website-Kalender — `public_availability` (SQL 78, 29.11.2026)

@@ -11,6 +11,15 @@
  *   submitApplication {token, data}                             → Selbstauskunft speichern
  *   uploadSession     {token, kind, fileName, size}             → Upload-Adresse (OneDrive)
  *   uploadComplete    {token, kind, itemId}                     → Dokument registrieren + verknüpfen
+ *   getContract       {token}                                   → Vertrag zur Online-Unterschrift (SQL 79)
+ *   signContract      {token, input, signature, checks}         → Mieter unterschreibt (SQL 79)
+ *
+ * Online-Unterschrift (30.11.2026, SQL 79): Die Hausverwaltung legt beim „Zur Unterschrift senden“
+ * den fertigen Vertragstext mit Markern ⟦mieter_…⟧ in rental_contracts.tenant_sections ab. Die
+ * Website zeigt ihn, der Mieter trägt seine Angaben ein, lädt die Passkopie hoch (uploadSession,
+ * Art „id“) und unterschreibt. signContract setzt die Angaben HIER (eine Stelle) in den Text ein,
+ * rechnet den Prüfwert (SHA-256) und speichert Unterschrift + Nachweis. Freigabe und PDF macht Uli
+ * in der Hausverwaltung (RentalContractSigning).
  *
  * Unterlagen landen in der Dokumentenverwaltung: Typ „Mieterunterlagen“, Ordner
  *   <Ablageort des Hauses für Mieterunterlagen>/<Name (Datum)>
@@ -119,6 +128,60 @@ async function unterlagenOrdner(sb: Sb, token: string, o: any): Promise<{ folder
   const path = `${basis} / ${unter}`;
   const folderId = await ensureFolderPath(token, path);
   return { folderId, path, typeId: typ.id };
+}
+
+/* ---------------------------------------------------------- Online-Unterschrift (SQL 79) */
+
+/** Felder, die der Mieter selbst einträgt — Marker im Text: ⟦schluessel⟧ */
+const MIETER_FELDER = [
+  "mieter_name", "mieter_geburtsdatum", "mieter_staatsangehoerigkeit", "mieter_ausweis",
+  "mieter_anschrift", "mieter_email", "mieter_telefon", "weitere_bewohner",
+] as const;
+type MieterInput = Record<(typeof MIETER_FELDER)[number], string>;
+
+/** Marker ⟦…⟧ durch die Angaben ersetzen (je Sprache; Geburtsdatum TT.MM.JJJJ, keine Mitbewohner = keine/none). */
+const mieterEinsetzen = (text: string, input: MieterInput, lang: "de" | "en") =>
+  text.replace(/⟦(\w+)⟧/g, (_m, key: string) => {
+    const v = String((input as Record<string, string>)[key] ?? "").trim();
+    if (key === "mieter_geburtsdatum") return v ? datumDE(v) : "–";
+    if (key === "weitere_bewohner") return v || (lang === "de" ? "keine" : "none");
+    return v || "–";
+  });
+
+// deno-lint-ignore no-explicit-any
+function vertragEinsetzen(c: any, input: MieterInput) {
+  // deno-lint-ignore no-explicit-any
+  const bi = (x: any) => ({ ...x, de: mieterEinsetzen(String(x.de ?? ""), input, "de"), en: mieterEinsetzen(String(x.en ?? ""), input, "en") });
+  return {
+    ...c,
+    subtitle: mieterEinsetzen(String(c.subtitle ?? ""), input, "de"),
+    // deno-lint-ignore no-explicit-any
+    sections: (c.sections ?? []).map((s: any) => ({ ...s, paragraphs: (s.paragraphs ?? []).map(bi) })),
+  };
+}
+
+async function sha256(text: string) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Vertrag zum Angebot, der zur Online-Unterschrift freigegeben ist. */
+// deno-lint-ignore no-explicit-any
+async function vertragZurUnterschrift(sb: Sb, o: any) {
+  const { data } = await sb.from("rental_contracts")
+    .select("id, house_id, status, sign_status, sign_sent_at, tenant_sections, tenant_input, tenant_signed_at, inventory, values")
+    .eq("offer_id", o.id).neq("status", "cancelled").not("sign_status", "is", null)
+    .order("created_at", { ascending: false }).limit(1);
+  return (data ?? [])[0] ?? null;
+}
+
+/** Vom Kunden hochgeladene Ausweis-Dateien zu diesem Angebot (nur Namen). */
+// deno-lint-ignore no-explicit-any
+async function ausweisDateien(sb: Sb, o: any): Promise<string[]> {
+  const { data } = await sb.from("document_links").select("documents(file_name)")
+    .eq("entity_type", "mietangebot").eq("entity_id", o.id);
+  // deno-lint-ignore no-explicit-any
+  return (data ?? []).map((l: any) => String(l.documents?.file_name ?? "")).filter((n: string) => n.startsWith(`${ARTEN.id} - `));
 }
 
 async function mail(sb: Sb, betreff: string, text: string) {
@@ -304,6 +367,95 @@ serve(async (req) => {
       });
       if (e2) throw e2;
       return json({ ok: true });
+    }
+
+    if (action === "getContract") {
+      const c = await vertragZurUnterschrift(sb, o);
+      if (!c) return json({ available: false });
+      const { data: h } = await sb.from("rental_contract_house_data")
+        .select("landlord_name, energy_hwb, energy_fgee, energy_class, energy_issued_on")
+        .eq("house_id", c.house_id).maybeSingle();
+      return json({
+        available: true,
+        sign_status: c.sign_status,
+        signed_at: c.tenant_signed_at,
+        contract: c.tenant_sections,
+        // Vorbelegung: was Uli schon eingetragen hat (Name aus dem Angebot), bzw. die Angaben nach der Unterschrift
+        input: c.tenant_input ?? { mieter_name: c.values?.mieter_name ?? o.guest_name },
+        landlord_name: h?.landlord_name ?? null,
+        energy: h ? { hwb: h.energy_hwb, fgee: h.energy_fgee, class: h.energy_class, issued_on: h.energy_issued_on } : null,
+        // deno-lint-ignore no-explicit-any
+        inventory: (c.inventory ?? []).map((i: any) => ({ name: i.name, quantity: i.quantity, location: i.location })),
+        id_documents: await ausweisDateien(sb, o),
+      });
+    }
+
+    if (action === "signContract") {
+      const c = await vertragZurUnterschrift(sb, o);
+      if (!c) return json({ error: "not_available" }, 404);
+      if (c.sign_status !== "sent") return json({ error: "already_signed" }, 409);
+      const d = p.input ?? {};
+      const txt = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+      const input: MieterInput = {
+        mieter_name: txt(d.mieter_name, 120),
+        mieter_geburtsdatum: /^\d{4}-\d{2}-\d{2}$/.test(String(d.mieter_geburtsdatum ?? "")) ? String(d.mieter_geburtsdatum) : "",
+        mieter_staatsangehoerigkeit: txt(d.mieter_staatsangehoerigkeit, 80),
+        mieter_ausweis: txt(d.mieter_ausweis, 60),
+        mieter_anschrift: txt(d.mieter_anschrift, 300),
+        mieter_email: txt(d.mieter_email, 160),
+        mieter_telefon: txt(d.mieter_telefon, 60),
+        weitere_bewohner: txt(d.weitere_bewohner, 300),
+      };
+      const pflicht = MIETER_FELDER.filter((k) => k !== "weitere_bewohner" && !input[k]);
+      if (pflicht.length || input.mieter_name.length < 3 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.mieter_email)) {
+        return json({ error: "invalid", fields: pflicht }, 400);
+      }
+      const checks = p.checks ?? {};
+      if (checks.read !== true || checks.energy !== true) return json({ error: "checks" }, 400);
+      const signature = String(p.signature ?? "");
+      if (!signature.startsWith("data:image/png;base64,") || signature.length < 2000 || signature.length > 400000) {
+        return json({ error: "signature" }, 400);
+      }
+      const ausweis = await ausweisDateien(sb, o);
+      if (!ausweis.length) return json({ error: "id_missing" }, 400);
+
+      const fertig = vertragEinsetzen(c.tenant_sections, input);
+      const jetzt = new Date().toISOString();
+      // Prüfwert über genau den Text, die Beträge und die Angaben, die unterschrieben wurden
+      const hash = await sha256(JSON.stringify({ contract: fertig, input }));
+      const meta = {
+        server_time: jetzt,
+        ip: (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || null,
+        user_agent: (req.headers.get("user-agent") ?? "").slice(0, 300) || null,
+        language: o.language,
+        hash_sha256: hash,
+        read_confirmed: true,
+        energy_confirmed: true,
+        id_documents: ausweis,
+        offer_token_suffix: String(p.token).slice(-6),
+      };
+      const { data: upd, error } = await sb.from("rental_contracts").update({
+        tenant_input: input, tenant_signature: signature, tenant_signed_at: jetzt,
+        tenant_signed_meta: meta, tenant_sections: fertig, sign_status: "signed_by_tenant",
+      }).eq("id", c.id).eq("sign_status", "sent").select("id");
+      if (error) throw error;
+      if (!upd?.length) return json({ error: "already_signed" }, 409);
+
+      try {
+        await mail(sb, `Mietvertrag UNTERSCHRIEBEN – ${input.mieter_name}, ${o.houses?.name ?? ""}`, [
+          `${input.mieter_name} hat den Mietvertrag online unterschrieben (${o.houses?.name ?? ""}).`,
+          `Zeitpunkt: ${new Date(jetzt).toLocaleString("de-AT", { timeZone: "Europe/Vienna" })}`,
+          `Prüfwert: ${hash}`,
+          ``,
+          `Bitte Angaben und Passkopie prüfen und „Freigeben“:`,
+          `Hausverwaltung → Häuser → ${o.houses?.name ?? ""} → Mietvertrag, oder Mieter → Interessenten.`,
+          APP_URL,
+        ].join("\n"));
+      } catch (e) {
+        // Unterschrift ist gespeichert; die Mail ist nur Hinweis
+        console.error("rental-portal [signContract] Mail:", e instanceof Error ? e.message : String(e));
+      }
+      return json({ ok: true, signed_at: jetzt, hash });
     }
 
     return json({ error: `Unbekannte Aktion: ${action}` }, 400);

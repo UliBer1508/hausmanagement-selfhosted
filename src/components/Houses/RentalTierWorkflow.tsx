@@ -5,7 +5,7 @@ import { Check, FileSignature, FileText } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/hooks/use-toast';
 import { useApplyTargetRent, useRentalMarket } from '@/hooks/useRentalMarket';
-import { useHouseInventoryForContract, useRentalDeal, CONTRACT_STATUS_LABEL, type RentalDeal } from '@/hooks/useRentalContracts';
+import { useHouseInventoryForContract, useRentalDeal, contractStatusText, type RentalDeal } from '@/hooks/useRentalContracts';
 import { OFFER_STATUS_LABEL, useRentalInquiries } from '@/hooks/useRentalInquiries';
 import RentalOfferDialog from '@/components/Tenants/RentalOfferDialog';
 import RentalContractDialog from '@/components/Tenants/RentalContractDialog';
@@ -71,7 +71,7 @@ const DealHeadline = ({ deal, tierName, inventoryCount, onOpenOffer, onOpenContr
   const title = signed
     ? `Aktuelle Miete · unterschrieben ${dmy(c?.signed_at)}`
     : deal.stage === 'contract'
-      ? `Mietvertrag ${CONTRACT_STATUS_LABEL[c!.status]}`
+      ? `Mietvertrag ${contractStatusText(c!)}`
       : `Angebot · ${OFFER_STATUS_LABEL[o.status] ?? o.status}`;
   const v = c?.values;
   // Mieterangaben trägt der Mieter selbst ein (Webapp „Mietvertrag unterschreiben“) — kein Fehler

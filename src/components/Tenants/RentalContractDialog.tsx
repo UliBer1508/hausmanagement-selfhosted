@@ -23,9 +23,11 @@ import {
 import {
   ausfuellen, auffaelligeMengen, ContractValues, FilledContract, geld, inventarGruppen, InventoryItem,
   laufzeitTermine, Position, PositionKind, startWerte, summe, uebernahmeAusVertrag, vertragsEnde,
+  mitMieterAngaben, mitMieterMarkern, MIETER_FELDER, MIETER_FELD_LABEL,
 } from '@/lib/rentalContract';
 import { protokollPdf, vertragPdf, PdfInput } from '@/lib/rentalContractPdf';
 import RentalContractDataDialog from './RentalContractDataDialog';
+import RentalContractSigning from './RentalContractSigning';
 
 interface RentalContractDialogProps {
   open: boolean;
@@ -55,6 +57,9 @@ const herunterladen = (blob: Blob, name: string) => {
  * Danach: ausdrucken, unterschreiben, Scan hochladen → „unterschrieben“ → der Mieter wird
  * automatisch beim Haus eingetragen (useTakeOverTenant, Werte aus uebernahmeAusVertrag), außer
  * dort steht schon ein anderer Mieter — dann bleibt „Als Mieter übernehmen“ im Angebot.
+ * Seit 30.11.2026 (SQL 79) zusätzlich ONLINE: „Zur Unterschrift senden“ → Mieter unterschreibt auf
+ * seiner Angebotsseite → „Freigeben und ablegen“ (PDF mit beiden Unterschriften + Anhang 3 Nachweis)
+ * → gleiche automatische Übernahme. Anzeige: RentalContractSigning.
  */
 const RentalContractDialog = ({ open, onOpenChange, offer, guestPhone, houseName, onTakenOver }: RentalContractDialogProps) => {
   const { toast } = useToast();
@@ -92,10 +97,17 @@ const RentalContractDialog = ({ open, onOpenChange, offer, guestPhone, houseName
   if (!offer) return null;
   const laedt = l1 || l2 || l3 || l4 || !w;
   const status = vertrag?.status ?? 'draft';
-  const gesperrt = status === 'issued' || status === 'signed';
+  const signStatus = vertrag?.sign_status ?? null;
+  const abgelegt = status === 'issued' || status === 'signed';
+  // Zur Unterschrift gesendet: Text gesperrt, bis „Zurückholen“
+  const gesperrt = abgelegt || !!signStatus;
   const setze = <K extends keyof ContractValues>(k: K, v: ContractValues[K]) => setW(a => (a ? { ...a, [k]: v } : a));
   const setzePos = (i: number, p: Partial<Position>) =>
     setW(a => (a ? { ...a, positions: a.positions.map((x, j) => (j === i ? { ...x, ...p } : x)) } : a));
+
+  // Text zur Online-Unterschrift: Mieterangaben als Marker — fehlen darf nur noch, was NICHT der Mieter einträgt
+  const fuerUnterschrift = vorlage && w ? ausfuellen(vorlage.content, mitMieterMarkern(w), hausdaten ?? null) : null;
+  const fehltFuerUnterschrift = fuerUnterschrift?.missing ?? [];
 
   const merkmale = auffaelligeMengen(inventar);
   const termine = w ? laufzeitTermine(w) : laufzeitTermine({ beginn: '', dauer_monate: '', ende: '' });
@@ -169,6 +181,98 @@ const RentalContractDialog = ({ open, onOpenChange, offer, guestPhone, houseName
     } catch (e: any) {
       console.error('[Mietvertrag] ausfertigen', e);
       toast({ title: 'Ausfertigen fehlgeschlagen', description: e?.message, variant: 'destructive' });
+    } finally {
+      setArbeitet(null);
+    }
+  };
+
+  /** Online-Unterschrift (SQL 79): Text mit Markern speichern und Link aktivieren. */
+  const zurUnterschriftSenden = async () => {
+    if (!w || !fuerUnterschrift || fehltFuerUnterschrift.length) return;
+    setArbeitet('Vertrag wird zur Unterschrift bereitgestellt…');
+    try {
+      const entwurf = await speichernEntwurf(true);
+      if (!entwurf) return;
+      const protokoll = {
+        meters: hausdaten?.meters ?? [], keys: hausdaten?.keys ?? [], rooms: hausdaten?.rooms ?? [], items: fuerUnterschrift.protocol_items,
+      };
+      await sichern.mutateAsync({
+        id: entwurf.id,
+        row: {
+          values: { ...w, zahltag: hausdaten?.payment_day ?? 3 }, tenant_sections: fuerUnterschrift, protocol: protokoll, inventory: inventar,
+          sign_status: 'sent', sign_sent_at: new Date().toISOString(),
+        },
+      });
+      toast({ title: 'Zur Unterschrift gesendet', description: 'Link unten kopieren und an den Mieter schicken.' });
+    } catch (e: any) {
+      console.error('[Mietvertrag] senden', e);
+      toast({ title: 'Senden fehlgeschlagen', description: e?.message, variant: 'destructive' });
+    } finally {
+      setArbeitet(null);
+    }
+  };
+
+  const zurueckholen = async () => {
+    if (!vertrag || signStatus !== 'sent') return;
+    try {
+      await sichern.mutateAsync({ id: vertrag.id, row: { sign_status: null, sign_sent_at: null, tenant_sections: null } });
+      toast({ title: 'Zurückgeholt', description: 'Der Link zeigt keinen Vertrag mehr. Der Vertrag ist wieder bearbeitbar.' });
+    } catch (e: any) {
+      toast({ title: 'Nicht möglich', description: e?.message, variant: 'destructive' });
+    }
+  };
+
+  /** Freigeben: PDF mit beiden Unterschriften + Nachweis, ablegen, unterschrieben, Mieter übernehmen. */
+  const freigeben = async () => {
+    if (!vertrag?.tenant_sections || !vertrag.tenant_signature || !hausdaten?.landlord_signature) return;
+    setArbeitet('Vertrag mit Unterschriften wird erstellt…');
+    try {
+      const i = vertrag.tenant_input ?? {};
+      const m = vertrag.tenant_signed_meta;
+      const werte = mitMieterAngaben({ ...vertrag.values, zahltag: vertrag.values.zahltag ?? hausdaten.payment_day ?? 3 }, i);
+      const jetzt = new Date().toISOString();
+      const protokoll = vertrag.protocol ?? {
+        meters: hausdaten.meters ?? [], keys: hausdaten.keys ?? [], rooms: hausdaten.rooms ?? [], items: vertrag.tenant_sections.protocol_items,
+      };
+      const eingabe: PdfInput = {
+        ...pdfEingabe(vertrag.tenant_sections, vertrag.inventory ?? inventar, protokoll, werte),
+        signatures: {
+          landlord: hausdaten.landlord_signature, landlordPlaceDate: `online, ${dmy(jetzt)}`,
+          tenant: vertrag.tenant_signature, tenantPlaceDate: `online, ${dmy(vertrag.tenant_signed_at)}`,
+        },
+        evidence: {
+          rows: [
+            ['Mieter / Tenant', werte.mieter_name],
+            ...MIETER_FELDER.filter(k => k !== 'mieter_name').map(k => [
+              MIETER_FELD_LABEL[k], k === 'mieter_geburtsdatum' && i[k] ? dmy(i[k]) : (i[k] || '–'),
+            ] as [string, string]),
+            ['Zur Unterschrift gesendet / Sent for signature', vertrag.sign_sent_at ? format(parseISO(vertrag.sign_sent_at), 'dd.MM.yyyy HH:mm') : '–'],
+            ['Unterschrieben (Serverzeit) / Signed (server time)', m?.server_time ? format(parseISO(m.server_time), 'dd.MM.yyyy HH:mm:ss') : '–'],
+            ['IP-Adresse / IP address', m?.ip ?? '–'],
+            ['Gerät, Browser / Device, browser', m?.user_agent ?? '–'],
+            ['Bestätigt / Confirmed', 'Vertrag gelesen und einverstanden; Energieausweis erhalten / contract read and agreed; energy certificate received'],
+            ['Passkopie / Passport copy', (m?.id_documents ?? []).join(', ') || '–'],
+            ['Prüfwert SHA-256 / Checksum', m?.hash_sha256 ?? '–'],
+            ['Freigegeben vom Vermieter / Released by landlord', `${hausdaten.landlord_name ?? ''}, ${format(parseISO(jetzt), 'dd.MM.yyyy HH:mm')}`],
+          ],
+        },
+      };
+      setArbeitet('Mietvertrag wird in OneDrive abgelegt…');
+      const v = await uploadContractFile(offer, houseName, vertragPdf(eingabe), `Mietvertrag unterschrieben ${basisName}.pdf`, 'signed');
+      setArbeitet('Übergabeprotokoll wird in OneDrive abgelegt…');
+      const p = await uploadContractFile(offer, houseName, protokollPdf(eingabe), `Übergabeprotokoll ${basisName}.pdf`, 'protocol');
+      const unterschrieben = await sichern.mutateAsync({
+        id: vertrag.id,
+        row: {
+          status: 'signed', values: werte, sections: vertrag.tenant_sections, protocol: protokoll,
+          issued_at: jetzt, signed_at: jetzt,
+          contract_document_id: v.documentId, protocol_document_id: p.documentId, signed_document_id: v.documentId,
+        },
+      });
+      await automatischUebernehmen(unterschrieben);
+    } catch (e: any) {
+      console.error('[Mietvertrag] freigeben', e);
+      toast({ title: 'Freigeben fehlgeschlagen', description: e?.message, variant: 'destructive' });
     } finally {
       setArbeitet(null);
     }
@@ -295,7 +399,19 @@ const RentalContractDialog = ({ open, onOpenChange, offer, guestPhone, houseName
           <p className="text-sm text-destructive">Keine Vertragsvorlage gefunden — SQL 74 ausgeführt?</p>
         ) : (
           <div className="space-y-5">
-            {gesperrt && (
+            <RentalContractSigning
+              offer={offer}
+              contract={vertrag ?? null}
+              houseId={offer.house_id}
+              landlordSignature={hausdaten?.landlord_signature ?? null}
+              busy={!!arbeitet || sichern.isPending}
+              missing={fehltFuerUnterschrift}
+              onSend={zurUnterschriftSenden}
+              onRecall={zurueckholen}
+              onRelease={freigeben}
+            />
+
+            {abgelegt && (
               <div className="rounded-lg border border-primary bg-primary/5 p-3 space-y-2 text-sm">
                 <div className="font-semibold">Abgelegt in OneDrive</div>
                 <div className="flex flex-wrap gap-x-5 gap-y-1">
@@ -521,7 +637,7 @@ const RentalContractDialog = ({ open, onOpenChange, offer, guestPhone, houseName
         )}
 
         <div className="flex flex-wrap justify-end gap-2 pt-3 border-t">
-          {vertrag && status !== 'signed' && (
+          {vertrag && status !== 'signed' && signStatus !== 'signed_by_tenant' && (
             <Button variant="ghost" className="mr-auto" onClick={stornieren} disabled={!!arbeitet}>
               <XCircle className="h-4 w-4 mr-1" />Stornieren
             </Button>

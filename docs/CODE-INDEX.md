@@ -409,6 +409,13 @@ aus `weekly_pricing` und AirROI-Regionaldaten aus `market_data_cache`,
     Termine aus `laufzeitTermine()`; nach „Unterschriebenen Vertrag hochladen“ wird der Mieter
     **automatisch** eingetragen (`useTakeOverTenant` + `uebernahmeAusVertrag`, EINE Stelle auch für
     `RentalTenantTakeoverDialog`). Tests: `src/test/rentalContractTerms.test.ts`.
+  - **Paket F (30.11.2026, SQL 79): Online-Unterschrift.** `Tenants/RentalContractSigning.tsx` (Anzeige im
+    Mietvertrag-Dialog: „Zur Unterschrift senden“, Link, „Zurückholen“, Angaben/Passkopie/Unterschrift/Nachweis,
+    Unterschrift Vermieter, „Freigeben und ablegen“), `Tenants/SignaturePad.tsx`; Logik (senden/freigeben) in
+    `RentalContractDialog`; Marker `mitMieterMarkern`/`mitMieterAngaben`/`MIETER_FELDER` in `lib/rentalContract.ts`;
+    PDF `signatures` + `evidence` (Anhang 3) in `lib/rentalContractPdf.ts`; Hooks `useSaveLandlordSignature`,
+    `useOfferIdDocuments`, `contractStatusText`; Edge Function `rental-portal` `getContract`/`signContract`.
+    Website: `OfferContractSign.tsx`. Details `docs/Konzept-Wohnen-auf-Zeit.md` Paket F.
   - **Doppelgänger-Warnung:** NICHT `TenantContracts.tsx` (Sub-Tab „Verträge“ = Vertragsdaten
     bestehender Mieter aus `houses.tenant_info`, kein Dokument). `putInChunks` ist jetzt aus
     `useDocuments.ts` exportiert (gleicher Upload wie Dokumentenverwaltung).

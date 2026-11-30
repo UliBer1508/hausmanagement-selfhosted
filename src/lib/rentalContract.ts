@@ -51,6 +51,8 @@ export interface HouseContractData {
   energy_hwb: number | null; energy_fgee: number | null;
   energy_class: string | null; energy_issued_on: string | null;
   meters: ProtocolRow[]; keys: ProtocolRow[]; rooms: ProtocolRow[];
+  /** Unterschrift des Vermieters (PNG data-URL), einmal gezeichnet — SQL 79 */
+  landlord_signature?: string | null;
 }
 
 export const LEERE_HAUSDATEN = (houseId: string): HouseContractData => ({
@@ -90,6 +92,8 @@ export interface ContractValues {
   verlaengerung_monate?: string;
   /** Miete bar gegen Quittung (Überweisung bleibt zulässig) */
   barzahlung?: boolean;
+  /** Anschrift des Mieters — trägt er bei der Online-Unterschrift ein (SQL 79), steht nicht im Vertragstext */
+  mieter_anschrift?: string;
 }
 
 export interface LaufzeitTermine {
@@ -202,6 +206,7 @@ export function uebernahmeAusVertrag(v: ContractValues): TakeoverValues {
     );
   }
   if (v.barzahlung) hinweise.push('Miete bar gegen Quittung');
+  if (v.mieter_anschrift?.trim()) extra.tenant_address = v.mieter_anschrift.trim();
   const kaution = Number(v.kaution) || 0;
   return {
     tenant_name: v.mieter_name.trim(), tenant_email: v.mieter_email.trim(), tenant_phone: v.mieter_telefon.trim(),
@@ -222,7 +227,9 @@ export const geld = (n: number | string | null | undefined, lang: Lang) => {
     ? `${new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(z)} €`
     : `EUR ${new Intl.NumberFormat('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(z)}`;
 };
-const datum = (iso: string | null | undefined) => (iso ? format(parseISO(iso), 'dd.MM.yyyy') : '');
+// Kein ISO-Datum (z. B. Marker ⟦mieter_geburtsdatum⟧ bei der Online-Unterschrift) → unverändert lassen
+const datum = (iso: string | null | undefined) =>
+  (iso ? (/^\d{4}-\d{2}-\d{2}/.test(iso) ? format(parseISO(iso), 'dd.MM.yyyy') : iso) : '');
 const monatJahr = (iso: string, lang: Lang) =>
   (iso ? format(parseISO(iso), 'MMMM yyyy', { locale: lang === 'de' ? deLocale : enGB }) : '');
 const zahl = (n: number | null | undefined, lang: Lang) =>
@@ -366,6 +373,54 @@ export function ausfuellen(t: ContractTemplateContent, v: ContractValues, h: Hou
     sections, positions: v.positions, total: summe(v.positions),
     protocol_items: t.protocol_items ?? [],
     missing: [...fehlt].map(k => (k === 'positionen' ? 'Monatliche Beträge' : PLATZHALTER_LABEL[k] ?? k)),
+  };
+}
+
+/* ------------------------------------------------------- Online-Unterschrift (SQL 79) */
+
+/**
+ * Angaben, die der Mieter bei der Online-Unterschrift selbst einträgt. Beim „Zur Unterschrift
+ * senden“ stehen im Text statt der Werte Marker ⟦schluessel⟧; eingesetzt werden sie an EINER
+ * Stelle: Edge Function rental-portal (signContract, `mieterEinsetzen`). Die Website ersetzt sie
+ * nur zur Vorschau. Liste gemeinsam mit rental-portal `MIETER_FELDER` ändern.
+ */
+export const MIETER_FELDER = [
+  'mieter_name', 'mieter_geburtsdatum', 'mieter_staatsangehoerigkeit', 'mieter_ausweis',
+  'mieter_anschrift', 'mieter_email', 'mieter_telefon', 'weitere_bewohner',
+] as const;
+export type MieterFeld = typeof MIETER_FELDER[number];
+export type MieterInput = Record<MieterFeld, string>;
+
+export const MIETER_FELD_LABEL: Record<MieterFeld, string> = {
+  mieter_name: 'Vor- und Nachname', mieter_geburtsdatum: 'Geburtsdatum',
+  mieter_staatsangehoerigkeit: 'Staatsangehörigkeit', mieter_ausweis: 'Ausweis-/Pass-Nr.',
+  mieter_anschrift: 'Anschrift', mieter_email: 'E-Mail', mieter_telefon: 'Telefon',
+  weitere_bewohner: 'Weitere Bewohner',
+};
+
+/** Werte für den Text zur Online-Unterschrift: Mieterangaben durch Marker ersetzt. */
+export function mitMieterMarkern(v: ContractValues): ContractValues {
+  const m = (k: MieterFeld) => `⟦${k}⟧`;
+  return {
+    ...v,
+    mieter_name: m('mieter_name'), mieter_geburtsdatum: m('mieter_geburtsdatum'),
+    mieter_staatsangehoerigkeit: m('mieter_staatsangehoerigkeit'), mieter_ausweis: m('mieter_ausweis'),
+    mieter_email: m('mieter_email'), mieter_telefon: m('mieter_telefon'), weitere_bewohner: m('weitere_bewohner'),
+  };
+}
+
+/** Werte nach der Online-Unterschrift: Angaben des Mieters übernehmen (für „Als Mieter übernehmen“). */
+export function mitMieterAngaben(v: ContractValues, i: Partial<MieterInput>): ContractValues {
+  return {
+    ...v,
+    mieter_name: i.mieter_name?.trim() || v.mieter_name,
+    mieter_geburtsdatum: i.mieter_geburtsdatum ?? v.mieter_geburtsdatum,
+    mieter_staatsangehoerigkeit: i.mieter_staatsangehoerigkeit ?? v.mieter_staatsangehoerigkeit,
+    mieter_ausweis: i.mieter_ausweis ?? v.mieter_ausweis,
+    mieter_email: i.mieter_email ?? v.mieter_email,
+    mieter_telefon: i.mieter_telefon ?? v.mieter_telefon,
+    weitere_bewohner: i.weitere_bewohner ?? v.weitere_bewohner,
+    mieter_anschrift: i.mieter_anschrift ?? v.mieter_anschrift,
   };
 }
 

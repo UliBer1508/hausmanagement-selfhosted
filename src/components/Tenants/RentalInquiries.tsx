@@ -14,7 +14,7 @@ import RentalOfferDialog from './RentalOfferDialog';
 import RentalCalculationDialog from './RentalCalculationDialog';
 import RentalContractDataDialog from './RentalContractDataDialog';
 import RentalContractDialog from './RentalContractDialog';
-import { CONTRACT_STATUS_LABEL, useRentalContractsByOffer } from '@/hooks/useRentalContracts';
+import { contractStatusText, useRentalContractsByOffer } from '@/hooks/useRentalContracts';
 
 const datum = (iso: string | null) => (iso ? format(parseISO(iso), 'dd.MM.yyyy') : '—');
 
@@ -239,7 +239,7 @@ const RentalInquiries = ({ initialHouseId = null }: RentalInquiriesProps) => {
                   <span className={`text-xs ${antwortOffen ? 'font-semibold text-primary' : 'text-muted-foreground'}`}>
                     {o ? `Angebot: ${OFFER_STATUS_LABEL[o.status]}` : 'Noch kein Angebot'}
                     {angenommen && (
-                      <> · Mietvertrag: <strong className="text-foreground">{vertrag ? CONTRACT_STATUS_LABEL[vertrag.status] : 'noch nicht erstellt'}</strong></>
+                      <> · Mietvertrag: <strong className="text-foreground">{vertrag ? contractStatusText(vertrag) : 'noch nicht erstellt'}</strong></>
                     )}
                   </span>
                   <div className="flex flex-wrap gap-2">
