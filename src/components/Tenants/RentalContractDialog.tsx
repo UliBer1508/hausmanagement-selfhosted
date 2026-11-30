@@ -191,6 +191,40 @@ const RentalContractDialog = ({ open, onOpenChange, offer, guestPhone, houseName
     }
   };
 
+  /**
+   * PDF-Eingabe für einen online unterschriebenen Vertrag: beide Unterschriften + Anhang 3 Nachweis.
+   * EINE Stelle für „Freigeben“ und den späteren Download/Versand an den Mieter (gleiches PDF).
+   */
+  const onlineEingabe = (
+    c: RentalContract, werte: ContractValues, protokoll: NonNullable<RentalContract['protocol']>, freigegebenAm: string,
+  ): PdfInput => {
+    const i = c.tenant_input ?? {};
+    const m = c.tenant_signed_meta;
+    return {
+        ...pdfEingabe((c.sections ?? c.tenant_sections)!, c.inventory ?? inventar, protokoll, werte),
+        signatures: {
+          landlord: hausdaten?.landlord_signature ?? null, landlordPlaceDate: `online, ${dmy(freigegebenAm)}`,
+          tenant: c.tenant_signature, tenantPlaceDate: `online, ${dmy(c.tenant_signed_at)}`,
+        },
+        evidence: {
+          rows: [
+            ['Mieter / Tenant', werte.mieter_name],
+            ...MIETER_FELDER.filter(k => k !== 'mieter_name').map(k => [
+              MIETER_FELD_LABEL[k], k === 'mieter_geburtsdatum' && i[k] ? dmy(i[k]) : (i[k] || '–'),
+            ] as [string, string]),
+            ['Zur Unterschrift gesendet / Sent for signature', c.sign_sent_at ? format(parseISO(c.sign_sent_at), 'dd.MM.yyyy HH:mm') : '–'],
+            ['Unterschrieben (Serverzeit) / Signed (server time)', m?.server_time ? format(parseISO(m.server_time), 'dd.MM.yyyy HH:mm:ss') : '–'],
+            ['IP-Adresse / IP address', m?.ip ?? '–'],
+            ['Gerät, Browser / Device, browser', m?.user_agent ?? '–'],
+            ['Bestätigt / Confirmed', 'Vertrag gelesen und einverstanden; Energieausweis erhalten / contract read and agreed; energy certificate received'],
+            ['Passkopie / Passport copy', (m?.id_documents ?? []).join(', ') || '–'],
+            ['Prüfwert SHA-256 / Checksum', m?.hash_sha256 ?? '–'],
+            ['Freigegeben vom Vermieter / Released by landlord', `${hausdaten?.landlord_name ?? ''}, ${format(parseISO(freigegebenAm), 'dd.MM.yyyy HH:mm')}`],
+          ],
+        },
+      };
+  };
+
   /** Online-Unterschrift (SQL 79): Text mit Markern speichern und Link aktivieren. */
   const zurUnterschriftSenden = async () => {
     if (!w || !fuerUnterschrift || fehltFuerUnterschrift.length) return;
@@ -232,36 +266,12 @@ const RentalContractDialog = ({ open, onOpenChange, offer, guestPhone, houseName
     if (!vertrag?.tenant_sections || !vertrag.tenant_signature || !hausdaten?.landlord_signature) return;
     setArbeitet('Vertrag mit Unterschriften wird erstellt…');
     try {
-      const i = vertrag.tenant_input ?? {};
-      const m = vertrag.tenant_signed_meta;
-      const werte = mitMieterAngaben({ ...vertrag.values, zahltag: vertrag.values.zahltag ?? hausdaten.payment_day ?? 3 }, i);
+      const werte = mitMieterAngaben({ ...vertrag.values, zahltag: vertrag.values.zahltag ?? hausdaten.payment_day ?? 3 }, vertrag.tenant_input ?? {});
       const jetzt = new Date().toISOString();
       const protokoll = vertrag.protocol ?? {
         meters: hausdaten.meters ?? [], keys: hausdaten.keys ?? [], rooms: hausdaten.rooms ?? [], items: vertrag.tenant_sections.protocol_items,
       };
-      const eingabe: PdfInput = {
-        ...pdfEingabe(vertrag.tenant_sections, vertrag.inventory ?? inventar, protokoll, werte),
-        signatures: {
-          landlord: hausdaten.landlord_signature, landlordPlaceDate: `online, ${dmy(jetzt)}`,
-          tenant: vertrag.tenant_signature, tenantPlaceDate: `online, ${dmy(vertrag.tenant_signed_at)}`,
-        },
-        evidence: {
-          rows: [
-            ['Mieter / Tenant', werte.mieter_name],
-            ...MIETER_FELDER.filter(k => k !== 'mieter_name').map(k => [
-              MIETER_FELD_LABEL[k], k === 'mieter_geburtsdatum' && i[k] ? dmy(i[k]) : (i[k] || '–'),
-            ] as [string, string]),
-            ['Zur Unterschrift gesendet / Sent for signature', vertrag.sign_sent_at ? format(parseISO(vertrag.sign_sent_at), 'dd.MM.yyyy HH:mm') : '–'],
-            ['Unterschrieben (Serverzeit) / Signed (server time)', m?.server_time ? format(parseISO(m.server_time), 'dd.MM.yyyy HH:mm:ss') : '–'],
-            ['IP-Adresse / IP address', m?.ip ?? '–'],
-            ['Gerät, Browser / Device, browser', m?.user_agent ?? '–'],
-            ['Bestätigt / Confirmed', 'Vertrag gelesen und einverstanden; Energieausweis erhalten / contract read and agreed; energy certificate received'],
-            ['Passkopie / Passport copy', (m?.id_documents ?? []).join(', ') || '–'],
-            ['Prüfwert SHA-256 / Checksum', m?.hash_sha256 ?? '–'],
-            ['Freigegeben vom Vermieter / Released by landlord', `${hausdaten.landlord_name ?? ''}, ${format(parseISO(jetzt), 'dd.MM.yyyy HH:mm')}`],
-          ],
-        },
-      };
+      const eingabe = onlineEingabe(vertrag, werte, protokoll, jetzt);
       setArbeitet('Mietvertrag wird in OneDrive abgelegt…');
       const v = await uploadContractFile(offer, houseName, vertragPdf(eingabe), `Mietvertrag unterschrieben ${basisName}.pdf`, 'signed');
       setArbeitet('Übergabeprotokoll wird in OneDrive abgelegt…');
@@ -284,10 +294,34 @@ const RentalContractDialog = ({ open, onOpenChange, offer, guestPhone, houseName
   };
 
   /** PDFs aus der gespeicherten Kopie neu erzeugen (Ausdruck), ohne neu abzulegen. */
+  /** Gespeichertes PDF neu erzeugen; online unterschrieben → mit beiden Unterschriften und Nachweis. */
+  const kopieEingabe = (): PdfInput | null => {
+    if (!vertrag?.sections) return null;
+    if (vertrag.tenant_signature && vertrag.protocol) {
+      return onlineEingabe(vertrag, vertrag.values, vertrag.protocol, vertrag.signed_at ?? vertrag.tenant_signed_at ?? new Date().toISOString());
+    }
+    return pdfEingabe(vertrag.sections, vertrag.inventory ?? [], vertrag.protocol ?? undefined, vertrag.values);
+  };
+  const vertragsDateiname = () => `Mietvertrag ${vertrag?.tenant_signature ? 'unterschrieben ' : ''}${basisName}.pdf`;
+
+  /** An den Mieter senden: Teilen-Dialog des Geräts (Handy: WhatsApp, Mail …), sonst Download. */
+  const vertragTeilen = async () => {
+    const eingabe = kopieEingabe();
+    if (!eingabe) return;
+    const datei = new File([vertragPdf(eingabe)], vertragsDateiname(), { type: 'application/pdf' });
+    const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
+    if (nav.canShare?.({ files: [datei] })) {
+      try { await nav.share({ files: [datei], title: datei.name }); return; }
+      catch (e) { if ((e as Error)?.name === 'AbortError') return; }
+    }
+    herunterladen(datei, datei.name);
+    toast({ title: 'PDF heruntergeladen', description: 'Teilen wird hier nicht unterstützt – bitte als Anhang verschicken.' });
+  };
+
   const ausKopie = (art: 'vertrag' | 'protokoll') => {
-    if (!vertrag?.sections) return;
-    const eingabe = pdfEingabe(vertrag.sections, vertrag.inventory ?? [], vertrag.protocol ?? undefined, vertrag.values);
-    if (art === 'vertrag') herunterladen(vertragPdf(eingabe), `Mietvertrag ${basisName}.pdf`);
+    const eingabe = kopieEingabe();
+    if (!eingabe) return;
+    if (art === 'vertrag') herunterladen(vertragPdf(eingabe), vertragsDateiname());
     else herunterladen(protokollPdf(eingabe), `Übergabeprotokoll ${basisName}.pdf`);
   };
 
@@ -414,6 +448,9 @@ const RentalContractDialog = ({ open, onOpenChange, offer, guestPhone, houseName
               onSend={zurUnterschriftSenden}
               onRecall={zurueckholen}
               onRelease={freigeben}
+              onDownloadPdf={() => ausKopie('vertrag')}
+              onSharePdf={vertragTeilen}
+              signedDocUrl={doks.find(x => x.id === vertrag?.signed_document_id)?.onedrive_web_url ?? null}
             />
 
             {abgelegt && (

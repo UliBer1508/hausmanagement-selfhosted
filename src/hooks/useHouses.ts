@@ -60,6 +60,10 @@ export const useUpdateHouse = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['houses'] });
+      // Häuser-Tab hat eigene Keys (HouseManagement, usePropertyStatus) — sonst zeigt die Karte nach
+      // „Als Mieter übernehmen“ weiter „Vermietung · Leer“ bis zum Neuladen (30.11.2026)
+      queryClient.invalidateQueries({ queryKey: ['houses-management'] });
+      queryClient.invalidateQueries({ queryKey: ['property-status'] });
     },
   });
 };

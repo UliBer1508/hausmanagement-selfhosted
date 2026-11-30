@@ -37,3 +37,12 @@ Neu `getContract {token}` und `signContract {token, input, signature, checks}`.
 2. Link öffnen → Passkopie, Angaben, Häkchen, Unterschrift → „Verbindlich unterschreiben“.
 3. Hausverwaltung: Mail, Dialog zeigt Angaben → eigene Unterschrift → „Freigeben und ablegen“.
 Zum Testen ohne echte Unterschrift: nach Schritt 1 „Zurückholen“.
+
+## Probedurchgang mit Uli (30.11.2026, 08:15–08:25) — Befunde und Korrekturen
+Durchgang Jaroslav komplett (gesendet 08:15, unterschrieben 08:19, freigegeben 08:21, Mieter automatisch eingetragen).
+1. Formular „Mieter“ zeigte vor dem Freigeben noch die alten Werte → beim Laden `mitMieterAngaben(values, tenant_input)`.
+2. Hauskarte blieb „Vermietung · Leer“ → `useUpdateHouse` invalidiert jetzt auch `['houses-management']` und `['property-status']`.
+3. Versand an den Mieter fehlte → im Dialog nach dem Freigeben „Vertrag an den Mieter senden“: PDF teilen (Web Share, am Handy
+   WhatsApp/Mail mit Anhang), PDF herunterladen, In OneDrive öffnen, E-Mail an den Mieter, Nachricht zum Kopieren (DE/EN).
+   „Vertrag (PDF)“ erzeugt online unterschriebene Verträge jetzt MIT beiden Unterschriften und Anhang 3 (`onlineEingabe`,
+   eine Stelle für Freigeben und Download).

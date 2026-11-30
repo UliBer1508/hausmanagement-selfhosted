@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { format, parseISO } from 'date-fns';
-import { Check, Copy, ExternalLink, Mail, PenLine, Send, ShieldCheck, Undo2 } from 'lucide-react';
+import { Check, Copy, Download, ExternalLink, Mail, PenLine, Send, Share2, ShieldCheck, Undo2 } from 'lucide-react';
+import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
@@ -32,6 +33,11 @@ interface RentalContractSigningProps {
   onSend: () => void;
   onRecall: () => void;
   onRelease: () => void;
+  /** Nach dem Freigeben: PDF mit beiden Unterschriften herunterladen / über das Gerät teilen */
+  onDownloadPdf: () => void;
+  onSharePdf: () => void;
+  /** OneDrive-Link des unterschriebenen Vertrags */
+  signedDocUrl: string | null;
 }
 
 const dmyHm = (iso?: string | null) => (iso ? format(parseISO(iso), 'dd.MM.yyyy HH:mm') : '');
@@ -39,6 +45,7 @@ const dmy = (iso?: string | null) => (iso && /^\d{4}-\d{2}-\d{2}/.test(iso) ? fo
 
 const RentalContractSigning = ({
   offer, contract, houseId, landlordSignature, busy, missing, onSend, onRecall, onRelease,
+  onDownloadPdf, onSharePdf, signedDocUrl,
 }: RentalContractSigningProps) => {
   const { toast } = useToast();
   const signStatus = contract?.sign_status ?? null;
@@ -51,14 +58,56 @@ const RentalContractSigning = ({
 
   if (contract?.status === 'signed' || contract?.status === 'issued') {
     if (!contract.tenant_signature) return null;
+    const i = contract.tenant_input ?? {};
+    const en = offer.language === 'en';
+    const name = i.mieter_name || offer.guest_name;
+    // Nachricht an den Mieter — zum Kopieren (WhatsApp, Mail); PDF hängt man selbst an bzw. teilt es
+    const nachricht = en
+      ? `Dear ${name},\n\nthank you for signing. Attached is your rental contract, signed by both parties, including the handover protocol and inventory list (Annex 1–2) and the evidence of the electronic signature (Annex 3).\n\nWe will sign the contract on paper as well at the key handover.\n\nBest regards\nSteinbock Chalets`
+      : `Hallo ${name},\n\nvielen Dank für Ihre Unterschrift. Anbei erhalten Sie Ihren von beiden Seiten unterschriebenen Mietvertrag mit Übergabeprotokoll und Inventarliste (Anhang 1–2) sowie dem Nachweis der elektronischen Unterschrift (Anhang 3).\n\nBei der Schlüsselübergabe unterschreiben wir den Vertrag zusätzlich auf Papier.\n\nViele Grüße\nSteinbock Chalets`;
+    const kopiereNachricht = async () => {
+      try { await navigator.clipboard.writeText(nachricht); toast({ title: 'Nachricht kopiert' }); }
+      catch { toast({ title: 'Kopieren nicht möglich', description: 'Text bitte markieren und kopieren.' }); }
+    };
     return (
-      <div className="rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm flex gap-2">
-        <ShieldCheck className="h-4 w-4 text-emerald-700 shrink-0 mt-0.5" />
-        <span>
-          Online unterschrieben am {dmyHm(contract.tenant_signed_at)} · Prüfwert{' '}
-          <code className="text-[11px] break-all">{contract.tenant_signed_meta?.hash_sha256}</code>
-        </span>
-      </div>
+      <section className="rounded-lg border border-emerald-300 bg-emerald-50 p-3 space-y-3 text-sm">
+        <div className="flex gap-2">
+          <ShieldCheck className="h-4 w-4 text-emerald-700 shrink-0 mt-0.5" />
+          <span>
+            Online unterschrieben am {dmyHm(contract.tenant_signed_at)}
+            {contract.signed_at && <>, freigegeben am {dmyHm(contract.signed_at)}</>} · Prüfwert{' '}
+            <code className="text-[11px] break-all">{contract.tenant_signed_meta?.hash_sha256}</code>
+          </span>
+        </div>
+        {contract.status === 'signed' && (
+          <div className="space-y-2 rounded-md border bg-white p-2.5">
+            <h3 className="font-semibold">Vertrag an den Mieter senden</h3>
+            <p className="text-xs text-muted-foreground">
+              PDF mit beiden Unterschriften und Nachweis. „Teilen“ öffnet am Handy WhatsApp, Mail usw. mit dem PDF als Anhang.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" onClick={onSharePdf}><Share2 className="h-4 w-4 mr-1" />PDF teilen</Button>
+              <Button size="sm" variant="outline" onClick={onDownloadPdf}><Download className="h-4 w-4 mr-1" />PDF herunterladen</Button>
+              {signedDocUrl && (
+                <Button size="sm" variant="outline" asChild>
+                  <a href={signedDocUrl} target="_blank" rel="noopener noreferrer"><ExternalLink className="h-4 w-4 mr-1" />In OneDrive öffnen</a>
+                </Button>
+              )}
+              <Button size="sm" variant="outline" disabled={!i.mieter_email}
+                onClick={() => openEmail({
+                  to: i.mieter_email ?? '',
+                  subject: en ? `Your rental contract – ${name}` : `Ihr Mietvertrag – ${name}`,
+                  text: nachricht,
+                })}>
+                <Mail className="h-4 w-4 mr-1" />E-Mail an {i.mieter_email || 'Mieter'}
+              </Button>
+            </div>
+            <Textarea readOnly rows={7} value={nachricht} className="text-xs" onFocus={e => e.target.select()} />
+            <Button size="sm" variant="ghost" onClick={kopiereNachricht}><Copy className="h-4 w-4 mr-1" />Nachricht kopieren</Button>
+            <p className="text-[11px] text-muted-foreground">Bei E-Mail das heruntergeladene PDF als Anhang hinzufügen.</p>
+          </div>
+        )}
+      </section>
     );
   }
 
