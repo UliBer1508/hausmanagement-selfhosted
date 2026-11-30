@@ -184,6 +184,8 @@ SQL 81 (30.11.2026): Vorlagen-Texte Kaution (nicht verzinst, kein gesondertes Ko
 Renovierungskosten über den vertragsgemäßen Gebrauch hinaus), Wertsicherung beidseitig mit Untergrenze Anfangsmiete (316),
 Empfangsbestätigung als Absatz `type: 'receipt'` (316), Anhang 5 = Nachweis elektronische Unterschrift.
 
+SQL 82 (30.11.2026): Absatz „farbig gestrichen → neutralen Anstrich wiederherstellen“ am Ende von „Gebrauch … Rückgabe“ und Protokollzeile „Zustand der Wände und Decken (Anstrich) bei Einzug“ (beide Vorlagen).
+
 ## Website-Kalender — `public_availability` (SQL 78, 29.11.2026)
 
 Die View `public_availability` (nur `house_id`, `check_in`, `check_out`, `status` der Buchungen
