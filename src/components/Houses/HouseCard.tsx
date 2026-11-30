@@ -207,12 +207,22 @@ const HouseCard = ({ house, status }: HouseCardProps) => {
                     )}
                   </>
                 )}
-                {figures.bookingsYear > 0 && (
+                {/* Buchungs-Kennzahlen nur bei touristischen Häusern (Uli 30.11.2026):
+                    ein festvermietetes Haus hat keine Buchungen mehr. Stammen aus dem
+                    laufenden Jahr noch Buchungen aus der Zeit vor der Umstellung
+                    (z. B. Venediger Chalet), nur ein dezenter Hinweis statt Belegung. */}
+                {!isLongTerm && figures.bookingsYear > 0 && (
                   <>
                     <Row label={`Auszahlungen Buchungen ${figures.year}`}>{eur(figures.payoutYear)}</Row>
                     <Row label="Buchungen · Nächte">{figures.bookingsYear} · {figures.nightsYear}</Row>
                     <Row label="Belegung (gebucht)">{figures.occupancyYear} %</Row>
                   </>
+                )}
+                {isLongTerm && figures.bookingsYear > 0 && (
+                  <p className="text-xs text-muted-foreground">
+                    Vor Umstellung auf Festvermietung: {figures.bookingsYear} touristische Buchungen
+                    {' · '}{eur(figures.payoutYear)} Auszahlungen in {figures.year}
+                  </p>
                 )}
                 {!(isLongTerm && hasTenant) && figures.bookingsYear === 0 && (
                   <p className="text-muted-foreground">Keine Einnahmen in {figures.year}</p>
