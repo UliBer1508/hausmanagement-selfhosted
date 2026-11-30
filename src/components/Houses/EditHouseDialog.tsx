@@ -18,6 +18,7 @@ import HouseInventory from './HouseInventory';
 import SmartLinenSettings from './SmartLinenSettings';
 import AdditionalFeesTab from './AdditionalFeesTab';
 import UtilityCostsPanel from '@/components/Tenants/UtilityCostsPanel';
+import TenantContractLink from './TenantContractLink';
 import { useLinenAI } from '@/hooks/useLinenAI';
 
 interface EditHouseDialogProps {
@@ -651,6 +652,8 @@ const EditHouseDialog = ({ house, open, onOpenChange }: EditHouseDialogProps) =>
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
+                  {/* Unterschriebener Mietvertrag (Wohnen auf Zeit), 30.11.2026 */}
+                  <TenantContractLink houseId={house.id} houseName={house.name} className="flex flex-wrap gap-2" />
                   {/* Persönliche Daten */}
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-2">

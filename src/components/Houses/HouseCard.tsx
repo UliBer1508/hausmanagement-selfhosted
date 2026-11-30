@@ -19,6 +19,7 @@ import RentalPriceCheck from './RentalPriceCheck';
 import RentalTierWorkflow from './RentalTierWorkflow';
 import RentalCurrentVsAi from './RentalCurrentVsAi';
 import RentalCalculationDialog from '@/components/Tenants/RentalCalculationDialog';
+import TenantContractLink from './TenantContractLink';
 import { useRentalMarket } from '@/hooks/useRentalMarket';
 import { useRentalDeal, dealPillLabel } from '@/hooks/useRentalContracts';
 import { possibleColdRent } from '@/lib/marketSearch';
@@ -284,6 +285,8 @@ const HouseCard = ({ house, status }: HouseCardProps) => {
                     {paymentDay > 0 && <Row label="Zahltag">{paymentDay}. des Monats</Row>}
                     {info.payment_method && <Row label="Zahlungsart">{PAYMENT_METHOD_LABEL[info.payment_method] ?? info.payment_method}</Row>}
                   </div>
+                  {/* Unterschriebener Vertrag (Wohnen auf Zeit) — Link zum Dialog und zum PDF (30.11.2026) */}
+                  <TenantContractLink houseId={house.id} houseName={name} />
                   </div>
                   {info.notes && (
                     <div>

@@ -204,6 +204,7 @@ export const useSaveRentalContract = () => {
     onSuccess: (c) => {
       queryClient.invalidateQueries({ queryKey: ['rental-contract', c.offer_id] });
       queryClient.invalidateQueries({ queryKey: ['rental-contracts-by-offer'] });
+      queryClient.invalidateQueries({ queryKey: ['rental-contract-house-signed', c.house_id] });
       queryClient.invalidateQueries({ queryKey: ['rental-application', c.offer_id] });
       // Hauskarte „Vermietung“ zeigt den Vertragsstand (useRentalDeal)
       queryClient.invalidateQueries({ queryKey: ['rental-offers', 'deal', c.house_id] });
@@ -252,6 +253,37 @@ export const useRentalDeal = (houseId: string | null, enabled = true) =>
         : offer.status === 'accepted' ? 'accepted'
         : 'offer';
       return { stage, offer, contract };
+    },
+  });
+
+/**
+ * Unterschriebener Mietvertrag des Hauses (30.11.2026) — für den Link „Mietvertrag“ auf der Hauskarte
+ * und im Haus-Dialog (Tab Mietvertrag): jüngster Vertrag mit status 'signed', sein Angebot und der
+ * OneDrive-Link des unterschriebenen PDFs. null = kein Vertrag aus „Wohnen auf Zeit“ (z. B. Altmieter).
+ */
+export const useHouseSignedContract = (houseId: string | null, enabled = true) =>
+  useQuery({
+    queryKey: ['rental-contract-house-signed', houseId],
+    enabled: !!houseId && enabled,
+    queryFn: async () => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Tabelle nicht in types.ts
+      const { data, error } = await (supabase as any)
+        .from('rental_contracts').select('*').eq('house_id', houseId).eq('status', 'signed')
+        .order('signed_at', { ascending: false }).limit(1);
+      if (error) throw error;
+      const contract = ((data || [])[0] ?? null) as RentalContract | null;
+      if (!contract) return null;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Tabelle nicht in types.ts
+      const { data: offer, error: e2 } = await (supabase as any)
+        .from('rental_offers').select('*').eq('id', contract.offer_id).maybeSingle();
+      if (e2) throw e2;
+      const docId = contract.signed_document_id ?? contract.contract_document_id;
+      let pdfUrl: string | null = null;
+      if (docId) {
+        const { data: d } = await supabase.from('documents').select('onedrive_web_url').eq('id', docId).maybeSingle();
+        pdfUrl = d?.onedrive_web_url ?? null;
+      }
+      return { contract, offer: (offer ?? null) as RentalOffer | null, pdfUrl };
     },
   });
 
