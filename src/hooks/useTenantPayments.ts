@@ -161,18 +161,27 @@ export const useSaveAllocations = () => {
       specialPaymentId: string;
       allocations: { rent_payment_id: string; amount: number; notes?: string | null }[];
     }) => {
+      // Löschen darf 0 Zeilen treffen (erste Zuordnung) — .select() trotzdem, damit
+      // Fehler nicht still bleiben (AGENTS.md).
       const { error: delError } = await supabase
         .from('tenant_payment_allocations' as any)
         .delete()
-        .eq('special_payment_id', specialPaymentId);
+        .eq('special_payment_id', specialPaymentId)
+        .select('id');
       if (delError) throw delError;
 
       const rows = allocations
         .filter(a => a.amount > 0)
         .map(a => ({ special_payment_id: specialPaymentId, ...a }));
       if (rows.length > 0) {
-        const { error } = await supabase.from('tenant_payment_allocations' as any).insert(rows as any);
+        const { data, error } = await supabase
+          .from('tenant_payment_allocations' as any)
+          .insert(rows as any)
+          .select('id');
         if (error) throw error;
+        if (!data || data.length !== rows.length) {
+          throw new Error('Zuordnung wurde nicht vollständig gespeichert (Berechtigung?)');
+        }
       }
     },
     onSuccess: () => {
