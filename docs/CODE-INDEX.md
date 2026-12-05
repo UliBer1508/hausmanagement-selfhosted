@@ -220,6 +220,23 @@ plus Nebenkosten (letzte Änderung mit `new_additional_costs`, sonst
 `tenant_info.additional_costs`). **Regel:** Wer eine Seite ändert, zieht die
 andere im selben Commit nach.
 
+### ⚠️ Mietzahlungen: Soll, Ist und Zuordnung (NEU 05.12.2026, SQL 85)
+
+| Was | Wo |
+|---|---|
+| Monatsmiete = **Soll** (`tenant_payments.payment_type = 'rent'`, `amount` bleibt die Warmmiete) | angelegt von `generate-tenant-payments` |
+| Geldeingang = **Ist** (`payment_type = 'special'`, eine Zeile je Überweisung) | `CreatePaymentDialog.tsx` |
+| Verteilung Ist → Soll | Tabelle `tenant_payment_allocations`, Dialog `Tenants/AllocatePaymentDialog.tsx` (Symbol „Zuordnen" in `TenantPayments.tsx`) |
+| Status/Zahldatum/`allocated_amount` der Monate | **DB-Trigger** `trg_tenant_payment_allocations_recalc` — nicht im Code |
+| Verspätung | Spalte `days_late` (DB-berechnet: Zahldatum − Fälligkeit) |
+| Geldrechnung (Erhalten, Offen, Guthaben, Vorschlag „älteste zuerst") | **`src/lib/tenantPaymentMath.ts`** — `receivedAmount`, `openAmount`, `unallocatedAmount`, `proposeFifoAllocation` |
+
+**Regel:** Einnahmen nie mit `p.amount` summieren, sondern mit `receivedAmount(p)` —
+sonst zählt eine zugeordnete Sonderzahlung doppelt (einmal als Zahlung, einmal als
+bezahlter Monat). Offene Beträge mit `openAmount(p)`. Genutzt von `TenantPayments`,
+`TenantAnalytics`, `TenantOverview`, `OverallPerformance`, `ObjectPerformanceCard`,
+`lib/tenantArrears.ts`, `lib/propertyFigures.ts`.
+
 ### ⚠️ „Nebenkosten" bedeutet ZWEI verschiedene Dinge (NEU 01.11.2026)
 
 | Vermietungsart | Was | Daten | Oberfläche |

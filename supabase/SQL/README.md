@@ -35,6 +35,7 @@ Bei einer Wiederherstellung von null in dieser Reihenfolge ausführen:
 | 12 | `12_max_provider_reply.sql` | Provider-Antwort → Workflow-Kette fortschreiben |
 | 59 | `59_waesche_vorgaenge_abschliessen.sql` | Schließ-Trigger Wäsche kennt `auto_linen_created`; Ablauf „Wäsche angepasst" Schritt 4 = automatische Information; offene Altfälle schließen (28.09.2026) |
 | 65 | `65_gaestezahl_info_im_chat.sql` | Gästezahl-Änderung: Info an Teuni nur bei für sie sichtbarer Bestellung, zusätzlich als Chat-Nachricht (Bündelung 30 Min.); Spalte `booking_change_notifications.chat_message_id`; ersetzt `notify_booking_guest_count_change` (06.10.2026) |
+| 85 | `85_mietzahlungen_zuordnung_verspaetung.sql` | Mietzahlungen: Tabelle `tenant_payment_allocations` (Sonderzahlung → Monatsmiete), Spalten `allocated_amount`, `settled_by_allocation`, `days_late`; Trigger setzt voll gedeckte Monate auf bezahlt mit echtem Zahldatum (05.12.2026) |
 
 Die Lücke zwischen 01 und 10 ist Absicht — Platz für weitere Tabellen/Constraints.
 

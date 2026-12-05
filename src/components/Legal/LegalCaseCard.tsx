@@ -68,7 +68,7 @@ const CaseArrears = ({ houseId }: { houseId: string }) => {
     <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
       <div className="font-semibold mb-1">Mietrückstand (live aus Zahlungen)</div>
       <div>{result.months} offene Monate seit {fmt(result.earliest)}: {eur(result.openTotal)}</div>
-      {result.specialTotal > 0 && <div>abzüglich Sonderzahlungen: −{eur(result.specialTotal)}</div>}
+      {result.specialTotal > 0 && <div>abzüglich noch nicht zugeordneter Sonderzahlungen: −{eur(result.specialTotal)}</div>}
       <div className="font-semibold mt-1">Rest: {eur(result.rest)}</div>
     </div>
   );

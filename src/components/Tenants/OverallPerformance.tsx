@@ -1,4 +1,5 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { receivedAmount } from "@/lib/tenantPaymentMath";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import { TrendingUp, Euro, CheckCircle, AlertCircle } from "lucide-react";
 import { TenantPayment } from "@/types";
@@ -30,7 +31,7 @@ const OverallPerformance = ({
       return p.status === 'paid' && paymentMonth <= month;
     });
     
-    const cumulative = monthPayments.reduce((sum, p) => sum + p.amount, 0);
+    const cumulative = monthPayments.reduce((sum, p) => sum + receivedAmount(p), 0);
     
     return {
       month: ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 

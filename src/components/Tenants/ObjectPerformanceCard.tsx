@@ -1,4 +1,5 @@
 import { Card } from "@/components/ui/card";
+import { receivedAmount } from "@/lib/tenantPaymentMath";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ArrowRight, Euro, CheckCircle, Calendar } from "lucide-react";
@@ -24,8 +25,8 @@ const ObjectPerformanceCard = ({
   
   // Metriken berechnen
   const paidPayments = payments.filter(p => p.status === 'paid');
-  // Einnahmen inkl. Sonderzahlungen (echtes Geld auf dem Konto)
-  const yearRevenue = paidPayments.reduce((sum, p) => sum + p.amount, 0);
+  // Eingegangenes Geld ohne Doppelzählung (lib/tenantPaymentMath.ts, SQL 85)
+  const yearRevenue = paidPayments.reduce((sum, p) => sum + receivedAmount(p), 0);
   // Pünktlichkeit nur über Monatsmieten — eine Sonderzahlung hat keine echte Fälligkeit
   const paidRentPayments = paidPayments.filter(p => p.payment_type !== 'special');
   
