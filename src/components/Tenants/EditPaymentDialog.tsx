@@ -122,7 +122,16 @@ const EditPaymentDialog = ({ payment, open, onOpenChange }: EditPaymentDialogPro
             <Input type="date" {...register('due_date', { required: true })} />
             {payment.payment_type === 'special' && (
               <p className="mt-1 text-xs text-muted-foreground">
-                Sonderzahlung — noch keinem Monat zugeordnet.
+                Sonderzahlung — Verteilung auf Monate über das Symbol „Zuordnen" in der Zahlungsliste
+                {Number(payment.allocated_amount ?? 0) > 0 &&
+                  ` (zugeordnet: ${Number(payment.allocated_amount).toLocaleString('de-DE')} €)`}.
+              </p>
+            )}
+            {payment.payment_type !== 'special' && Number(payment.allocated_amount ?? 0) > 0 && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                {Number(payment.allocated_amount).toLocaleString('de-DE')} € dieser Miete kommen aus
+                Sonderzahlungen. Status und Zahldatum setzt die Zuordnung — hier nur ändern, wenn der
+                Rest direkt bezahlt wurde.
               </p>
             )}
           </div>

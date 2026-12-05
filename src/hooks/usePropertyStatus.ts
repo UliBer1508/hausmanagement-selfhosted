@@ -87,7 +87,7 @@ export const usePropertyStatus = () =>
 
       const results: LooseResult[] = await Promise.all([
         table('houses').select('id, name, property_type, rental_type, tenant_info, living_area_sqm').order('name'),
-        table('tenant_payments').select('house_id, amount, status, due_date, payment_date, payment_type'),
+        table('tenant_payments').select('house_id, amount, status, due_date, payment_date, payment_type, allocated_amount'),
         table('tenant_rent_changes').select('*'),
         table('utility_statements').select('house_id, year, status, sent_at'),
         table('utility_settings').select('house_id, country'),

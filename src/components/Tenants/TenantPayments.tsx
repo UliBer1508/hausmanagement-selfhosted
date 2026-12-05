@@ -1,7 +1,8 @@
 import { useState, useMemo } from "react";
 import { openEmail } from "@/lib/mailtoHelper";
 import { useHouses } from "@/hooks/useHouses";
-import { useTenantPayments, useDeletePayment, useUpdatePayment } from "@/hooks/useTenantPayments";
+import { useTenantPayments, useDeletePayment, useUpdatePayment, useTenantPaymentAllocations } from "@/hooks/useTenantPayments";
+import { receivedAmount, openAmount, unallocatedAmount, isPartiallyAllocated } from "@/lib/tenantPaymentMath";
 import { useTenantRentChanges, getActiveRent, getActiveAdditionalCosts } from "@/hooks/useTenantRentChanges";
 import { useLegalCases, isCaseActive } from "@/hooks/useLegalCases";
 import { Card } from "@/components/ui/card";
@@ -9,12 +10,13 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Plus, Mail, CheckCircle2, AlertCircle, Euro, TrendingUp, Paperclip, Trash2, Check } from "lucide-react";
+import { Plus, Mail, CheckCircle2, AlertCircle, Euro, TrendingUp, Paperclip, Trash2, Check, Split } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { format } from "date-fns";
 import { de } from "date-fns/locale";
 import CreatePaymentDialog from "./CreatePaymentDialog";
 import EditPaymentDialog from "./EditPaymentDialog";
+import AllocatePaymentDialog from "./AllocatePaymentDialog";
 import { TenantPayment } from "@/types";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -29,6 +31,8 @@ const TenantPayments = () => {
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [paymentToDelete, setPaymentToDelete] = useState<TenantPayment | null>(null);
+  const [allocatePayment, setAllocatePayment] = useState<TenantPayment | null>(null);
+  const { data: allocations = [] } = useTenantPaymentAllocations();
   const deletePayment = useDeletePayment();
   const updatePayment = useUpdatePayment();
 
@@ -140,21 +144,33 @@ const TenantPayments = () => {
     return { expectedTotal: total, expectedDueTotal: dueTotal };
   }, [longTermRentals, selectedYear, selectedMonth, selectedHouseId, rentChanges]);
 
-  // Calculate received total from paid payments (Monatsmieten UND Sonderzahlungen —
-  // eine Sonderzahlung ist echtes Geld auf dem Konto, auch wenn sie noch keinem Monat
-  // zugeordnet ist)
+  // Eingegangenes Geld ohne Doppelzählung (SQL 85, lib/tenantPaymentMath.ts):
+  // Sonderzahlung mit vollem Betrag am Eingangstag, Monatsmiete nur mit dem Teil,
+  // der nicht über eine Zuordnung kam.
   const receivedTotal = useMemo(() => {
-    return filteredPayments
-      .filter(p => p.status === 'paid')
-      .reduce((sum, p) => sum + p.amount, 0);
+    return filteredPayments.reduce((sum, p) => sum + receivedAmount(p), 0);
   }, [filteredPayments]);
 
   // Calculate outstanding amount: bis heute fällig minus erhalten
   const outstandingTotal = Math.max(0, expectedDueTotal - receivedTotal);
 
-  // Sonderzahlungen im Filter — noch keinem Monat zugeordnet (Zuordnung folgt später)
-  const specialPayments = filteredPayments.filter(p => p.payment_type === 'special' && p.status === 'paid');
-  const specialTotal = specialPayments.reduce((sum, p) => sum + p.amount, 0);
+  // Sonderzahlungen im Filter mit Rest, der noch keinem Monat zugeordnet ist
+  const specialPayments = filteredPayments.filter(p => unallocatedAmount(p) > 0);
+  const specialTotal = specialPayments.reduce((sum, p) => sum + unallocatedAmount(p), 0);
+
+  // Herkunft je Monatsmiete: aus welcher Sonderzahlung (Datum) wie viel kam
+  const paymentById = useMemo(() => new Map((payments ?? []).map(p => [p.id, p])), [payments]);
+  const sourcesByRent = useMemo(() => {
+    const m = new Map<string, { date: string; amount: number }[]>();
+    allocations.forEach(a => {
+      const src = paymentById.get(a.special_payment_id);
+      if (!src) return;
+      const list = m.get(a.rent_payment_id) ?? [];
+      list.push({ date: src.payment_date ?? src.due_date, amount: Number(a.amount) });
+      m.set(a.rent_payment_id, list);
+    });
+    return m;
+  }, [allocations, paymentById]);
   
   // Get overdue payments count
   const overduePayments = filteredPayments.filter(p => p.status === 'overdue');
@@ -163,7 +179,7 @@ const TenantPayments = () => {
     const house = payment.houses;
     const tenantInfo = house?.tenant_info as any;
     const subject = `Zahlungserinnerung - ${house?.name}`;
-    const body = `Sehr geehrte/r ${tenantInfo?.tenant_name},\n\nwir möchten Sie freundlich an die ausstehende Mietzahlung erinnern:\n\nObjekt: ${house?.name}\nBetrag: ${payment.amount.toLocaleString('de-DE')} €\nFällig am: ${format(new Date(payment.due_date), 'dd.MM.yyyy', { locale: de })}\n\nMit freundlichen Grüßen`;
+    const body = `Sehr geehrte/r ${tenantInfo?.tenant_name},\n\nwir möchten Sie freundlich an die ausstehende Mietzahlung erinnern:\n\nObjekt: ${house?.name}\nBetrag: ${openAmount(payment).toLocaleString('de-DE')} €\nFällig am: ${format(new Date(payment.due_date), 'dd.MM.yyyy', { locale: de })}\n\nMit freundlichen Grüßen`;
 
     const { opened } = await openEmail({ to: tenantInfo?.tenant_email ?? '', subject, text: body });
     if (opened) {
@@ -196,13 +212,16 @@ const TenantPayments = () => {
   };
 
 
-  const getStatusBadge = (status: string) => {
-    switch (status) {
+  const getStatusBadge = (payment: TenantPayment) => {
+    if (isPartiallyAllocated(payment)) {
+      return <Badge variant="outline" className="border-orange-400 text-orange-700">Teilbezahlt</Badge>;
+    }
+    switch (payment.status) {
       case 'paid': return <Badge variant="default" className="bg-green-600">Bezahlt</Badge>;
       case 'pending': return <Badge variant="secondary">Ausstehend</Badge>;
       case 'overdue': return <Badge variant="destructive">Überfällig</Badge>;
       case 'cancelled': return <Badge variant="outline">Storniert</Badge>;
-      default: return <Badge>{status}</Badge>;
+      default: return <Badge>{payment.status}</Badge>;
     }
   };
 
@@ -308,11 +327,11 @@ const TenantPayments = () => {
 
       {specialPayments.length > 0 && (
         <div className="rounded-md border border-blue-300 bg-blue-50 px-4 py-3 text-sm text-blue-900">
-          Enthält {specialPayments.length === 1 ? 'eine Sonderzahlung' : `${specialPayments.length} Sonderzahlungen`} über{' '}
-          <strong>{specialTotal.toLocaleString('de-DE')} €</strong>, die noch keinem Monat zugeordnet{' '}
-          {specialPayments.length === 1 ? 'ist' : 'sind'}. Sie zählt bei „Erhalten" und „Offen" bereits mit —
-          die einzelnen Monate bleiben aber bis zur Zuordnung auf „Überfällig". Mahnungen
-          für diese Monate deshalb vorher prüfen.
+          {specialPayments.length === 1 ? 'Eine Sonderzahlung hat' : `${specialPayments.length} Sonderzahlungen haben`} noch{' '}
+          <strong>{specialTotal.toLocaleString('de-DE')} €</strong>, die keinem Monat zugeordnet
+          sind. Das Geld zählt bei „Erhalten" und „Offen" schon mit —
+          die Monate werden aber erst über „Zuordnen" (Symbol bei der Sonderzahlung) auf bezahlt
+          gesetzt. Mahnungen für diese Monate deshalb vorher prüfen.
         </div>
       )}
 
@@ -340,9 +359,33 @@ const TenantPayments = () => {
                     ? <Badge variant="outline" className="border-blue-400 text-blue-700">Sonderzahlung</Badge>
                     : format(new Date(payment.due_date), 'dd.MM.yyyy', { locale: de })}
                 </TableCell>
-                <TableCell>{payment.payment_date ? format(new Date(payment.payment_date), 'dd.MM.yyyy', { locale: de }) : '-'}</TableCell>
-                <TableCell>{payment.amount.toLocaleString('de-DE')} €</TableCell>
-                <TableCell>{getStatusBadge(payment.status)}</TableCell>
+                <TableCell>
+                  <div>{payment.payment_date ? format(new Date(payment.payment_date), 'dd.MM.yyyy', { locale: de }) : '-'}</div>
+                  {payment.payment_type !== 'special' && payment.status === 'paid' && (payment.days_late ?? 0) > 0 && (
+                    <Badge variant="outline" className="mt-1 border-amber-400 text-amber-700">
+                      {payment.days_late} {payment.days_late === 1 ? 'Tag' : 'Tage'} verspätet
+                    </Badge>
+                  )}
+                  {(sourcesByRent.get(payment.id) ?? []).map((src, i) => (
+                    <div key={i} className="text-xs text-muted-foreground">
+                      {src.amount.toLocaleString('de-DE')} € aus Sonderzahlung vom {format(new Date(src.date), 'dd.MM.yyyy', { locale: de })}
+                    </div>
+                  ))}
+                </TableCell>
+                <TableCell>
+                  <div>{payment.amount.toLocaleString('de-DE')} €</div>
+                  {isPartiallyAllocated(payment) && (
+                    <div className="text-xs text-orange-700">offen {openAmount(payment).toLocaleString('de-DE')} €</div>
+                  )}
+                  {payment.payment_type === 'special' && (
+                    <div className="text-xs text-muted-foreground">
+                      {unallocatedAmount(payment) > 0
+                        ? `nicht zugeordnet ${unallocatedAmount(payment).toLocaleString('de-DE')} €`
+                        : 'vollständig zugeordnet'}
+                    </div>
+                  )}
+                </TableCell>
+                <TableCell>{getStatusBadge(payment)}</TableCell>
                 <TableCell>
                   {payment.receipt_url && (
                     <a href={payment.receipt_url} target="_blank" rel="noopener noreferrer">
@@ -361,6 +404,16 @@ const TenantPayments = () => {
                         title="Als bezahlt markieren"
                       >
                         <Check className="h-4 w-4" />
+                      </Button>
+                    )}
+                    {payment.payment_type === 'special' && payment.status === 'paid' && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setAllocatePayment(payment)}
+                        title="Auf Monatsmieten zuordnen"
+                      >
+                        <Split className="h-4 w-4" />
                       </Button>
                     )}
                     <Button variant="ghost" size="sm" onClick={() => { setSelectedPayment(payment); setIsEditDialogOpen(true); }}>
@@ -395,6 +448,15 @@ const TenantPayments = () => {
       </Card>
 
       <CreatePaymentDialog open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen} />
+      {allocatePayment && (
+        <AllocatePaymentDialog
+          special={allocatePayment}
+          payments={payments ?? []}
+          allocations={allocations}
+          open={!!allocatePayment}
+          onOpenChange={o => { if (!o) setAllocatePayment(null); }}
+        />
+      )}
       {selectedPayment && (
         <EditPaymentDialog payment={selectedPayment} open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen} />
       )}

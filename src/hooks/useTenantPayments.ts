@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { TenantPayment } from "@/types";
+import { TenantPayment, TenantPaymentAllocation } from "@/types";
 import { toast } from "sonner";
 
 export const useTenantPayments = (houseId?: string) => {
@@ -130,5 +130,59 @@ export const useUploadReceipt = () => {
     onError: (error: any) => {
       toast.error('Fehler beim Hochladen: ' + error.message);
     }
+  });
+};
+
+/**
+ * Zuordnungen Sonderzahlung → Monatsmiete (SQL 85, 05.12.2026).
+ * Status, Zahldatum und `allocated_amount` der Zahlungszeilen setzt der DB-Trigger
+ * `trg_tenant_payment_allocations_recalc` — hier wird nur die Zuordnung geschrieben.
+ */
+export const useTenantPaymentAllocations = () => {
+  return useQuery({
+    queryKey: ['tenant-payment-allocations'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('tenant_payment_allocations' as any)
+        .select('*')
+        .order('created_at', { ascending: true });
+      if (error) throw error;
+      return (data ?? []) as any as TenantPaymentAllocation[];
+    },
+  });
+};
+
+/** Ersetzt alle Zuordnungen EINER Sonderzahlung durch die übergebene Liste (leer = aufheben). */
+export const useSaveAllocations = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ specialPaymentId, allocations }: {
+      specialPaymentId: string;
+      allocations: { rent_payment_id: string; amount: number; notes?: string | null }[];
+    }) => {
+      const { error: delError } = await supabase
+        .from('tenant_payment_allocations' as any)
+        .delete()
+        .eq('special_payment_id', specialPaymentId);
+      if (delError) throw delError;
+
+      const rows = allocations
+        .filter(a => a.amount > 0)
+        .map(a => ({ special_payment_id: specialPaymentId, ...a }));
+      if (rows.length > 0) {
+        const { error } = await supabase.from('tenant_payment_allocations' as any).insert(rows as any);
+        if (error) throw error;
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['tenant-payments'] });
+      queryClient.invalidateQueries({ queryKey: ['tenant-payment-allocations'] });
+      queryClient.invalidateQueries({ queryKey: ['property-status'] });
+      toast.success('Zuordnung gespeichert');
+    },
+    onError: (error: any) => {
+      toast.error('Fehler bei der Zuordnung: ' + error.message);
+    },
   });
 };

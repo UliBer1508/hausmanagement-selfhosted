@@ -95,10 +95,14 @@ const MonthlyPaymentTimeline = ({ payments, selectedYear }: Props) => {
                         <p>Bezahlt: {format(new Date(payment.payment_date), 'dd.MM.yyyy', { locale: de })}</p>
                       )}
                       <p>Betrag: {payment.amount.toLocaleString('de-DE')} €</p>
+                      {payment.settled_by_allocation && <p>Ausgeglichen durch Sonderzahlung</p>}
+                      {!payment.settled_by_allocation && Number(payment.allocated_amount ?? 0) > 0 && (
+                        <p>Teilbezahlt: {Number(payment.allocated_amount).toLocaleString('de-DE')} € aus Sonderzahlung</p>
+                      )}
                       <p className="capitalize">
                         Status: {
                           status === 'paid' ? '✓ Pünktlich bezahlt' :
-                          status === 'late' ? '⚠️ Verspätet bezahlt' :
+                          status === 'late' ? `⚠️ Verspätet bezahlt${payment.days_late ? ` (${payment.days_late} Tage)` : ''}` :
                           status === 'overdue' ? '❌ Überfällig' :
                           status === 'pending' ? '⏳ Ausstehend' :
                           'Zukünftig'

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { receivedAmount, openAmount } from "@/lib/tenantPaymentMath";
 import { useHouses } from "@/hooks/useHouses";
 import { useTenantPayments } from "@/hooks/useTenantPayments";
 import OverallPerformance from "./OverallPerformance";
@@ -28,8 +29,7 @@ const TenantOverview = ({ onNavigateToPayments }: TenantOverviewProps) => {
   
   // Aggregierte Daten berechnen
   const totalRevenue = yearPayments
-    .filter(p => p.status === 'paid')
-    .reduce((sum, p) => sum + p.amount, 0);
+    .reduce((sum, p) => sum + receivedAmount(p), 0);
     
   const avgMonthlyRent = longTermRentals.length > 0
     ? longTermRentals.reduce((sum, h) => 
@@ -37,7 +37,8 @@ const TenantOverview = ({ onNavigateToPayments }: TenantOverviewProps) => {
       ) / longTermRentals.length
     : 0;
   
-  const completedPayments = yearPayments.filter(p => p.status === 'paid');
+  // Pünktlichkeit nur über Monatsmieten — eine Sonderzahlung hat keine Fälligkeit
+  const completedPayments = yearPayments.filter(p => p.status === 'paid' && p.payment_type !== 'special');
   const paidOnTime = completedPayments.filter(p => {
     if (!p.payment_date) return false;
     const paymentDate = new Date(p.payment_date);
@@ -51,7 +52,7 @@ const TenantOverview = ({ onNavigateToPayments }: TenantOverviewProps) => {
     
   const openClaims = yearPayments
     .filter(p => p.status === 'overdue')
-    .reduce((sum, p) => sum + p.amount, 0);
+    .reduce((sum, p) => sum + openAmount(p), 0);
 
   const isLoading = housesLoading || paymentsLoading;
 

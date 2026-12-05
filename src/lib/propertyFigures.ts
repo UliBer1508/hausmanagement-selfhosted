@@ -1,13 +1,15 @@
 import { differenceInCalendarDays, differenceInYears, parseISO } from 'date-fns';
 import type { ArrearsPayment } from '@/lib/tenantArrears';
+import { receivedAmount } from '@/lib/tenantPaymentMath';
 
 /**
  * Kennzahlen je Objekt für die Karte „Objekt" im Häuser-Tab (22.11.2026).
  * Reine Rechnung — Daten lädt `hooks/usePropertyStatus.ts`.
  *
  * Festvermietung (aus `tenant_payments`):
- * - Mieteinnahmen im laufenden Jahr = bezahlte Zahlungen (Monatsmiete UND
- *   Sonderzahlung) mit Eingangsdatum im Jahr. Fehlt das Datum: Fälligkeit.
+ * - Mieteinnahmen im laufenden Jahr = eingegangenes Geld (`receivedAmount`:
+ *   Sonderzahlung voll, Monatsmiete ohne zugeordneten Teil) mit Eingangsdatum
+ *   im Jahr. Fehlt das Datum: Fälligkeit.
  * - Jahresmiete Soll = heutige Warmmiete × 12 (Mietänderungen berücksichtigt).
  * - Kaltmiete je m² = heutige Kaltmiete / Wohnfläche.
  *
@@ -58,7 +60,7 @@ export const buildPropertyFigures = (input: PropertyFigureInput): PropertyFigure
 
   const rentReceivedYear = payments
     .filter(p => p.status === 'paid' && (p.payment_date ?? p.due_date)?.startsWith(yearPrefix))
-    .reduce((s, p) => s + Number(p.amount), 0);
+    .reduce((s, p) => s + receivedAmount(p), 0);
 
   const yearBookings = bookings.filter(b => b.check_in.startsWith(yearPrefix));
   const nightsYear = yearBookings.reduce(

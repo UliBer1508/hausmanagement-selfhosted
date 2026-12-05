@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import { receivedAmount, openAmount, unallocatedAmount } from "@/lib/tenantPaymentMath";
 import { Card } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useHouses } from "@/hooks/useHouses";
@@ -38,14 +39,15 @@ const TenantAnalytics = () => {
   }, [allPayments]);
 
   // Zahlungsübersicht-Statistiken
-  const totalRevenue = payments?.filter(p => p.status === 'paid').reduce((sum, p) => sum + p.amount, 0) || 0;
+  // Eingegangenes Geld ohne Doppelzählung (Sonderzahlung voll, Monat ohne zugeordneten Teil)
+  const totalRevenue = payments?.reduce((sum, p) => sum + receivedAmount(p), 0) || 0;
   const averageMonthlyRent = longTermRentals.length > 0 
     ? longTermRentals.reduce((sum, h) => sum + ((h.tenant_info as any)?.monthly_rent || 0), 0) / longTermRentals.length 
     : 0;
-  // Offen = offene Monatsmieten minus Sonderzahlungen, die noch keinem Monat
-  // zugeordnet sind (Pauschalbeträge, z. B. Nachzahlung mehrerer Monate)
-  const openRentAmount = payments?.filter(p => p.status === 'overdue' || p.status === 'pending').reduce((sum, p) => sum + p.amount, 0) || 0;
-  const unallocatedSpecialAmount = payments?.filter(p => p.payment_type === 'special' && p.status === 'paid').reduce((sum, p) => sum + p.amount, 0) || 0;
+  // Offen = offener Teil der Monatsmieten minus des Rests von Sonderzahlungen,
+  // der noch keinem Monat zugeordnet ist (SQL 85, lib/tenantPaymentMath.ts)
+  const openRentAmount = payments?.reduce((sum, p) => sum + openAmount(p), 0) || 0;
+  const unallocatedSpecialAmount = payments?.reduce((sum, p) => sum + unallocatedAmount(p), 0) || 0;
   const outstandingAmount = Math.max(0, openRentAmount - unallocatedSpecialAmount);
   
   // Pünktlichkeit nur über Monatsmieten — eine Sonderzahlung hat keine echte Fälligkeit
@@ -57,7 +59,7 @@ const TenantAnalytics = () => {
   const selectedYearTotal = payments?.filter(p => {
     const paymentYear = new Date(p.payment_date || p.due_date).getFullYear();
     return paymentYear === selectedYear && p.status === 'paid';
-  }).reduce((sum, p) => sum + p.amount, 0) || 0;
+  }).reduce((sum, p) => sum + receivedAmount(p), 0) || 0;
 
   // Monatliche Einnahmen für ausgewähltes Jahr
   const monthlyRevenueData = useMemo(() => {
@@ -70,7 +72,7 @@ const TenantAnalytics = () => {
       const revenue = payments?.filter(p => {
         const paymentDate = new Date(p.payment_date || p.due_date);
         return p.status === 'paid' && paymentDate >= monthStart && paymentDate <= monthEnd;
-      }).reduce((sum, p) => sum + p.amount, 0) || 0;
+      }).reduce((sum, p) => sum + receivedAmount(p), 0) || 0;
       
       data.push({
         month: format(monthDate, 'MMM', { locale: de }),
@@ -98,7 +100,7 @@ const TenantAnalytics = () => {
   const revenuePerHouse = useMemo(() => {
     const houseRevenues = longTermRentals.map(house => {
       const housePayments = allPayments?.filter(p => p.house_id === house.id && p.status === 'paid') || [];
-      const revenue = housePayments.reduce((sum, p) => sum + p.amount, 0);
+      const revenue = housePayments.reduce((sum, p) => sum + receivedAmount(p), 0);
       return {
         name: house.name,
         revenue: revenue

@@ -204,6 +204,13 @@ export interface TenantPayment {
   // 'rent' = Monatsmiete, 'special' = Sonderzahlung (Pauschalbetrag, keinem Monat zugeordnet).
   // Fehlt bei Zeilen vor der Migration 20261118080000 nicht — DB-Default ist 'rent'.
   payment_type?: 'rent' | 'special';
+  // Zuordnung (SQL 85): rent = Summe zugeordneter Sonderzahlungen auf diesen Monat,
+  // special = Summe, die aus dieser Zahlung Monaten zugeordnet ist. Vom DB-Trigger gepflegt.
+  allocated_amount?: number;
+  // true = Monat gilt durch Zuordnung als bezahlt (Status/Zahldatum vom Trigger gesetzt)
+  settled_by_allocation?: boolean;
+  // Nur Monatsmiete: Tage zwischen Fälligkeit und Zahlungseingang (DB-berechnet, 0 = pünktlich)
+  days_late?: number | null;
   payment_method?: 'bank_transfer' | 'cash' | 'direct_debit';
   reference_number?: string;
   notes?: string;
@@ -211,6 +218,16 @@ export interface TenantPayment {
   created_at?: string;
   updated_at?: string;
   houses?: House;
+}
+
+/** Zuordnung einer Sonderzahlung zu einer Monatsmiete (Tabelle tenant_payment_allocations, SQL 85) */
+export interface TenantPaymentAllocation {
+  id: string;
+  special_payment_id: string;
+  rent_payment_id: string;
+  amount: number;
+  notes?: string | null;
+  created_at?: string;
 }
 // ---------------------------------------------------------------------------
 // Rechtliche Verfahren je Objekt (Tab „Rechtliches", SQL 69_rechtliches_verfahren.sql)
