@@ -237,6 +237,19 @@ bezahlter Monat). Offene Beträge mit `openAmount(p)`. Genutzt von `TenantPaymen
 `TenantAnalytics`, `TenantOverview`, `OverallPerformance`, `ObjectPerformanceCard`,
 `lib/tenantArrears.ts`, `lib/propertyFigures.ts`.
 
+### Kontoauszug-Abgleich (NEU 05.12.2026, SQL 86)
+
+| Was | Wo |
+|---|---|
+| Dokumenttyp mit Prüfung `kontoauszug` | `document_types.pruefung`, Einstellung in `Documents/DocumentSettings.tsx` |
+| Datei lesen (Excel/CSV, Kopfzeile wird gesucht) | **`src/lib/kontoauszug.ts`** — CSV bewusst NICHT über SheetJS (deutsche Daten/Beträge) |
+| Zeilen + Ergebnis | Tabelle `bank_statement_lines` |
+| Abgleich (Miete, offene Miete, Ferienbuchung, Stripe) | **DB-Funktion `match_bank_statement(document_id)`** — nicht im Code |
+| Aktionen je Zeile | DB-Funktion `apply_bank_line(line_id, action)` |
+| Hooks | `src/hooks/useKontoauszug.ts` |
+| Anzeige | `Documents/KontoauszugPanel.tsx` im Status-Fenster (`StatusDialog` in `DocumentsTab.tsx`); beim Ablegen vom PC liest `AblageDialog` die Datei sofort ein |
+| Status in der Liste | `lib/documentStatus.ts` (`konto`), gezählt in `useDocuments.ts` → `kontoauszugZaehlen` |
+
 ### ⚠️ „Nebenkosten" bedeutet ZWEI verschiedene Dinge (NEU 01.11.2026)
 
 | Vermietungsart | Was | Daten | Oberfläche |
