@@ -37,6 +37,7 @@ Bei einer Wiederherstellung von null in dieser Reihenfolge ausführen:
 | 65 | `65_gaestezahl_info_im_chat.sql` | Gästezahl-Änderung: Info an Teuni nur bei für sie sichtbarer Bestellung, zusätzlich als Chat-Nachricht (Bündelung 30 Min.); Spalte `booking_change_notifications.chat_message_id`; ersetzt `notify_booking_guest_count_change` (06.10.2026) |
 | 85 | `85_mietzahlungen_zuordnung_verspaetung.sql` | Mietzahlungen: Tabelle `tenant_payment_allocations` (Sonderzahlung → Monatsmiete), Spalten `allocated_amount`, `settled_by_allocation`, `days_late`; Trigger setzt voll gedeckte Monate auf bezahlt mit echtem Zahldatum (05.12.2026) |
 | 86 | `86_kontoauszug_abgleich.sql` | Kontoauszug-Abgleich: Prüfart `kontoauszug`, Tabelle `bank_statement_lines`, Funktionen `match_bank_statement` (Miete/Buchung/Stripe, global nach kleinstem Datumsabstand) und `apply_bank_line` (Datum übernehmen, als bezahlt, als Miete/Sonderzahlung, ignorieren) (05.12.2026) |
+| 87 | `87_nutzungsentschaedigung_nach_mietende.sql` | `tenant_info.mietende` (Kündigung) neben `contract_end` (Nutzungsende); Trigger kennzeichnet Monate nach dem Mietende als Nutzungsentschädigung (§ 546a BGB) (05.12.2026) |
 
 Die Lücke zwischen 01 und 10 ist Absicht — Platz für weitere Tabellen/Constraints.
 

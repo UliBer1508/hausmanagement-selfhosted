@@ -358,6 +358,14 @@ const TenantPayments = () => {
                   {payment.payment_type === 'special'
                     ? <Badge variant="outline" className="border-blue-400 text-blue-700">Sonderzahlung</Badge>
                     : format(new Date(payment.due_date), 'dd.MM.yyyy', { locale: de })}
+                  {/* Nach dem rechtlichen Mietende: Nutzungsentschädigung statt Miete (SQL 87) */}
+                  {payment.payment_type !== 'special' &&
+                    (payment.houses?.tenant_info as any)?.mietende &&
+                    payment.due_date > (payment.houses?.tenant_info as any).mietende && (
+                    <Badge variant="outline" className="mt-1 block w-fit border-purple-400 text-purple-700">
+                      Nutzungsentschädigung
+                    </Badge>
+                  )}
                 </TableCell>
                 <TableCell>
                   <div>{payment.payment_date ? format(new Date(payment.payment_date), 'dd.MM.yyyy', { locale: de }) : '-'}</div>

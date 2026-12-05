@@ -229,6 +229,7 @@ andere im selben Commit nach.
 | Verteilung Ist → Soll | Tabelle `tenant_payment_allocations`, Dialog `Tenants/AllocatePaymentDialog.tsx` (Symbol „Zuordnen" in `TenantPayments.tsx`) |
 | Status/Zahldatum/`allocated_amount` der Monate | **DB-Trigger** `trg_tenant_payment_allocations_recalc` — nicht im Code |
 | Verspätung | Spalte `days_late` (DB-berechnet: Zahldatum − Fälligkeit) |
+| Gekündigt, Mieter bleibt noch | `tenant_info.mietende` (Kündigung) vs. `contract_end` (Nutzungsende, bis dahin werden Monate angelegt); DB-Trigger `trg_tenant_payments_nutzungsentschaedigung` vermerkt „Nutzungsentschädigung“ (SQL 87), Feld in `Houses/EditHouseDialog.tsx`, Kennzeichen in `TenantPayments.tsx` |
 | Geldrechnung (Erhalten, Offen, Guthaben, Vorschlag „älteste zuerst") | **`src/lib/tenantPaymentMath.ts`** — `receivedAmount`, `openAmount`, `unallocatedAmount`, `proposeFifoAllocation` |
 
 **Regel:** Einnahmen nie mit `p.amount` summieren, sondern mit `receivedAmount(p)` —

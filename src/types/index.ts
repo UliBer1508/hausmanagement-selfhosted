@@ -131,6 +131,8 @@ export interface TenantInfo {
   tenant_phone?: string;
   contract_start?: string;
   contract_end?: string;
+  /** Rechtliches Ende des Mietverhältnisses (Kündigung). Danach: Nutzungsentschädigung (SQL 87). */
+  mietende?: string | null;
   monthly_rent?: number;
   additional_costs?: number;
   deposit_amount?: number;
