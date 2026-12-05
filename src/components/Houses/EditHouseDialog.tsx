@@ -56,6 +56,7 @@ const EditHouseDialog = ({ house, open, onOpenChange }: EditHouseDialogProps) =>
     tenant_phone: house?.tenant_info?.tenant_phone || '',
     contract_start: house?.tenant_info?.contract_start || '',
     contract_end: house?.tenant_info?.contract_end || '',
+    mietende: house?.tenant_info?.mietende || '',
     monthly_rent: house?.tenant_info?.monthly_rent || 0,
     additional_costs: house?.tenant_info?.additional_costs || 0,
     deposit_amount: house?.tenant_info?.deposit_amount || 0,
@@ -209,9 +210,13 @@ const EditHouseDialog = ({ house, open, onOpenChange }: EditHouseDialogProps) =>
       // 3. Nur tenant_info speichern wenn long_term
       if (formData.rental_type === 'long_term') {
         // Leerer contract_end String wird als null gespeichert
+        // Bestehende Felder, die das Formular nicht kennt, behalten (sonst gehen
+        // sie beim Speichern verloren).
         updates.tenant_info = {
+          ...(house.tenant_info ?? {}),
           ...tenantInfo,
-          contract_end: tenantInfo.contract_end || null
+          contract_end: tenantInfo.contract_end || null,
+          mietende: tenantInfo.mietende || null
         };
       }
 
@@ -286,6 +291,7 @@ const EditHouseDialog = ({ house, open, onOpenChange }: EditHouseDialogProps) =>
           tenant_phone: house.tenant_info.tenant_phone || '',
           contract_start: house.tenant_info.contract_start || '',
           contract_end: house.tenant_info.contract_end || '',
+          mietende: house.tenant_info.mietende || '',
           monthly_rent: house.tenant_info.monthly_rent || 0,
           additional_costs: house.tenant_info.additional_costs || 0,
           deposit_amount: house.tenant_info.deposit_amount || 0,
@@ -762,8 +768,26 @@ const EditHouseDialog = ({ house, open, onOpenChange }: EditHouseDialogProps) =>
                           disabled={isUnlimitedContract}
                           className={isUnlimitedContract ? 'bg-muted cursor-not-allowed' : ''}
                         />
+                        <p className="text-xs text-muted-foreground">
+                          Bis zu diesem Tag werden Monatszahlungen angelegt (Nutzungsende).
+                        </p>
                       </div>
                     </div>
+                  </div>
+
+                  {/* Rechtliches Ende des Mietverhältnisses (SQL 87) */}
+                  <div className="space-y-2">
+                    <Label htmlFor="mietende">Mietverhältnis beendet zum (Kündigung)</Label>
+                    <Input
+                      id="mietende"
+                      type="date"
+                      value={tenantInfo.mietende ?? ''}
+                      onChange={(e) => setTenantInfo({...tenantInfo, mietende: e.target.value})}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Nur ausfüllen, wenn das Mietverhältnis gekündigt ist, der Mieter aber noch
+                      bleibt. Monate danach werden als Nutzungsentschädigung (§ 546a BGB) angelegt.
+                    </p>
                   </div>
 
                   {/* Finanzielle Details */}
