@@ -44,6 +44,9 @@ import { getGuestName } from '@/lib/guestHelpers';
 import { useLaundryArticles } from '@/hooks/useLaundryArticles';
 import type { SetZeilen } from '@/lib/linenPricing';
 import WaescheAbgleichPanel from '@/components/Documents/WaescheAbgleichPanel';
+import KontoauszugPanel from '@/components/Documents/KontoauszugPanel';
+import { leseKontoauszug, KONTOAUSZUG_ENDUNGEN } from '@/lib/kontoauszug';
+import { kontoauszugSpeichern, kontoauszugText } from '@/hooks/useKontoauszug';
 import {
   bildeAbgleich,
   offeneEntscheidungen,
@@ -192,6 +195,7 @@ export default function DocumentsTab() {
         bezahlt_am: d.bezahlt_am,
         rechnung: d.laundry_invoices ?? d.cleaning_invoices ?? null,
         buchung: d.buchung_info ?? null,
+        konto: d.konto_info ?? null,
         heute,
       }));
     }
@@ -296,7 +300,7 @@ export default function DocumentsTab() {
   // Reihenfolge = Wichtigkeit. 'offen' fasst offen, ueberfaellig und fehlt zusammen.
   const statusEintraege = [
     { key: 'offen', label: 'Offen — zu erledigen', n: cStatus.offen, color: 'amber' },
-    ...(['ueberfaellig', 'fehlt', 'einzug', 'bezahlt', 'erfasst'] as Zustand[])
+    ...(['ueberfaellig', 'fehlt', 'pruefen', 'einzug', 'bezahlt', 'erfasst'] as Zustand[])
       .map((z) => ({ key: z, label: ZUSTAND_LABEL[z], n: cStatus[z] })),
   ];
 
@@ -719,9 +723,11 @@ function StatusDialog({ d, status, onClose, onBuchungAnlegen }: {
 
   return (
     <Dialog open onOpenChange={() => !busy && onClose()}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className={pruefung === 'kontoauszug' ? 'sm:max-w-3xl' : 'sm:max-w-lg'}>
         <DialogHeader>
-          <DialogTitle>{pruefung === 'buchung' ? 'Buchung' : 'Zahlung'}</DialogTitle>
+          <DialogTitle>
+            {pruefung === 'buchung' ? 'Buchung' : pruefung === 'kontoauszug' ? 'Kontoauszug prüfen' : 'Zahlung'}
+          </DialogTitle>
           <DialogDescription className="truncate">{d.file_name}</DialogDescription>
         </DialogHeader>
 
@@ -846,6 +852,8 @@ function StatusDialog({ d, status, onClose, onBuchungAnlegen }: {
             </div>
           </div>
         )}
+
+        {pruefung === 'kontoauszug' && <KontoauszugPanel documentId={d.id} fileName={d.file_name} />}
 
         {pruefung === 'keine' && (
           <p className="text-sm text-muted-foreground">
@@ -2121,6 +2129,17 @@ export function AblageDialog({ types, onClose, preset }: {
             hinweis = await rechnungNachtragen(documentId);
             const cHinweis = await reinigungNachtragen(documentId);
             if (cHinweis) hinweis = cHinweis;
+            // Kontoauszug (SQL 86): lesen und abgleichen. Ergebnis als eigene Meldung.
+            if (type?.pruefung === 'kontoauszug' && KONTOAUSZUG_ENDUNGEN.test(file!.name)) {
+              try {
+                const z = await kontoauszugSpeichern(documentId, leseKontoauszug(await file!.arrayBuffer()));
+                qc.invalidateQueries({ queryKey: ['documents'] });
+                toast({ title: 'Kontoauszug abgeglichen', description: kontoauszugText(z) });
+              } catch (e: any) {
+                const kHinweis = `Kontoauszug nicht gelesen: ${e.message}`;
+                hinweis = hinweis ? `${hinweis} ${kHinweis}` : kHinweis;
+              }
+            }
             // Der Artikelhinweis ersetzt die anderen nicht — beides kann
             // zutreffen ("Rechnung angelegt, Artikel aber nicht uebernommen").
             if (aHinweis) hinweis = hinweis ? `${hinweis} ${aHinweis}` : aHinweis;
@@ -2242,7 +2261,14 @@ export function AblageDialog({ types, onClose, preset }: {
         </div>
 
         {/* Status-Angaben (SQL 62) — nur bei Typen mit Pruefung */}
-        {type && type.pruefung !== 'keine' && (
+        {type?.pruefung === 'kontoauszug' && (
+          <p className="rounded-md bg-sky-50 px-3 py-2 text-xs text-sky-900">
+            Kontoauszug: Eine Excel- oder CSV-Datei wird nach dem Ablegen gelesen und jede Gutschrift
+            mit den Mietzahlungen und Buchungen abgeglichen. Das Ergebnis steht danach in der Liste.
+          </p>
+        )}
+
+        {type && (type.pruefung === 'zahlung' || type.pruefung === 'buchung') && (
           <div>
             <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
               {type.pruefung === 'zahlung' ? 'Zahlung' : 'Buchung'}
