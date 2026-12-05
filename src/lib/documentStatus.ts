@@ -10,6 +10,7 @@
  * Welche Pruefung gilt, sagt der DOKUMENTTYP (document_types.pruefung):
  *   zahlung  -> bezahlt / wird eingezogen / offen / ueberfaellig
  *   buchung  -> Buchung im System erfasst / fehlt
+ *   kontoauszug -> jede Zeile im System? (SQL 86, bank_statement_lines)
  *   keine    -> kein Status
  *
  * EINE WAHRHEIT: Haengt an einem Dokument eine Provider-Rechnung
@@ -18,11 +19,20 @@
  * und die Dokumentliste zeigen sonst irgendwann Verschiedenes.
  */
 
-export type Pruefung = 'keine' | 'zahlung' | 'buchung';
+export type Pruefung = 'keine' | 'zahlung' | 'buchung' | 'kontoauszug';
 
 export type Zustand =
   | 'bezahlt' | 'einzug' | 'offen' | 'ueberfaellig' | 'storniert'
-  | 'erfasst' | 'fehlt';
+  | 'erfasst' | 'fehlt' | 'pruefen';
+
+/** Abgleich eines Kontoauszugs (SQL 86): Zeilen je Ergebnis. */
+export interface KontoauszugInfo {
+  gesamt: number;
+  erfasst: number;
+  datum_abweichend: number;
+  offen_im_system: number;
+  fehlt: number;
+}
 
 export interface ProviderRechnung {
   status: string | null;
@@ -50,6 +60,8 @@ export interface StatusEingabe {
   rechnung: ProviderRechnung | null;
   /** Gefundene Buchung (ueber booking_id, 2./3. Zuordnung oder Referenz). */
   buchung: BuchungInfo | null;
+  /** Kontoauszug: Ergebnis des Abgleichs, null = noch nicht gelesen. */
+  konto?: KontoauszugInfo | null;
   /** Heutiges Datum als YYYY-MM-DD — von aussen, damit testbar. */
   heute: string;
 }
@@ -70,6 +82,7 @@ export const ZUSTAND_LABEL: Record<Zustand, string> = {
   storniert: 'storniert',
   erfasst: 'Buchung erfasst',
   fehlt: 'Buchung fehlt',
+  pruefen: 'zu prüfen',
 };
 
 /** Tailwind-Klassen je Zustand — gruen erledigt, blau automatisch, orange/rot offen. */
@@ -81,6 +94,7 @@ export const ZUSTAND_FARBE: Record<Zustand, string> = {
   storniert: 'bg-slate-100 text-slate-600',
   erfasst: 'bg-emerald-100 text-emerald-800',
   fehlt: 'bg-red-100 text-red-800',
+  pruefen: 'bg-amber-100 text-amber-800',
 };
 
 const datum = (iso: string) => {
@@ -89,6 +103,20 @@ const datum = (iso: string) => {
 };
 
 export function dokumentStatus(e: StatusEingabe): DokStatus | null {
+  if (e.pruefung === 'kontoauszug') {
+    const k = e.konto;
+    if (!k) return { zustand: 'pruefen', text: 'noch nicht gelesen', offen: true };
+    if (k.gesamt === 0) return { zustand: 'erfasst', text: 'keine Gutschriften', offen: false };
+    const fehlen = k.fehlt + k.offen_im_system;
+    if (fehlen > 0) {
+      return { zustand: 'fehlt', text: `${fehlen} von ${k.gesamt} nicht im System`, offen: true };
+    }
+    if (k.datum_abweichend > 0) {
+      return { zustand: 'pruefen', text: `${k.datum_abweichend} mit anderem Datum`, offen: true };
+    }
+    return { zustand: 'erfasst', text: `alle ${k.gesamt} im System`, offen: false };
+  }
+
   if (e.pruefung === 'buchung') {
     if (e.buchung) {
       const teile = [datum(e.buchung.check_in), e.buchung.gast].filter(Boolean);

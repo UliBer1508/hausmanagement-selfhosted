@@ -21,6 +21,7 @@ const PRUEFUNG_LABEL: Record<Pruefung, string> = {
   keine: 'keine Prüfung',
   zahlung: 'Zahlung — bezahlt?',
   buchung: 'Buchung — im System erfasst?',
+  kontoauszug: 'Kontoauszug — jede Zahlung im System?',
 };
 
 const COLORS: Record<string, string> = {

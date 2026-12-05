@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
-import type { Pruefung, ProviderRechnung, BuchungInfo } from '@/lib/documentStatus';
+import type { Pruefung, ProviderRechnung, BuchungInfo, KontoauszugInfo } from '@/lib/documentStatus';
 import type { GeleseneBuchung } from '@/lib/buchungsUnterlage';
 import { buchungsnummerSchluessel } from '@/lib/pdfText';
 
@@ -368,6 +368,8 @@ export interface DocumentRow {
   ausgelesen: GeleseneBuchung | null;
   /** Gefundene Buchung — nachtraeglich ermittelt (siehe buchungenZuordnen). */
   buchung_info?: BuchungInfo | null;
+  /** Kontoauszug: Abgleich je Zeile zusammengezaehlt (SQL 86, kontoauszugZaehlen). */
+  konto_info?: KontoauszugInfo | null;
   document_types: { name: string; color: string; pruefung: Pruefung } | null;
   houses: { name: string } | null;
   service_providers: { name: string } | null;
@@ -441,7 +443,7 @@ export function useDocuments() {
         zeilen = roh.map((z) => ({ ...z, zusatz: proDok.get(z.id) ?? [] }));
       }
 
-      return buchungenZuordnen(zeilen);
+      return kontoauszugZaehlen(await buchungenZuordnen(zeilen));
     },
   });
 }
@@ -525,6 +527,35 @@ async function buchungenZuordnen(zeilen: DocumentRow[]): Promise<DocumentRow[]> 
     }
     return { ...z, buchung_info: null };
   });
+}
+
+/**
+ * Kontoauszuege (Pruefung 'kontoauszug', SQL 86): Ergebnis des Abgleichs je
+ * Dokument aus bank_statement_lines zaehlen — EINE Abfrage fuer alle.
+ * Belastungen ('ausgabe') und ignorierte Zeilen zaehlen nicht mit.
+ */
+async function kontoauszugZaehlen(zeilen: DocumentRow[]): Promise<DocumentRow[]> {
+  const ids = zeilen.filter((z) => z.document_types?.pruefung === 'kontoauszug').map((z) => z.id);
+  if (ids.length === 0) return zeilen;
+  const { data, error } = await supabase
+    .from('bank_statement_lines' as any)
+    .select('document_id, match_status')
+    .in('document_id', ids)
+    .limit(20000);
+  if (error) {
+    console.error('[Dokumente] Kontoauszug-Zeilen nicht gelesen:', error.message);
+    return zeilen;
+  }
+  const proDok = new Map<string, KontoauszugInfo>();
+  for (const r of (data ?? []) as unknown as Array<{ document_id: string; match_status: string }>) {
+    const k = proDok.get(r.document_id) ?? { gesamt: 0, erfasst: 0, datum_abweichend: 0, offen_im_system: 0, fehlt: 0 };
+    if (r.match_status === 'ausgabe' || r.match_status === 'ignoriert') { proDok.set(r.document_id, k); continue; }
+    k.gesamt += 1;
+    if (r.match_status in k) (k as any)[r.match_status] += 1;
+    proDok.set(r.document_id, k);
+  }
+  return zeilen.map((z) => (z.document_types?.pruefung === 'kontoauszug'
+    ? { ...z, konto_info: proDok.get(z.id) ?? null } : z));
 }
 
 /**
