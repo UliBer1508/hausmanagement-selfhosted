@@ -1,6 +1,6 @@
-import { differenceInCalendarDays, differenceInYears, parseISO } from 'date-fns';
+import { differenceInCalendarDays, differenceInYears, format, parseISO } from 'date-fns';
 import type { ArrearsPayment } from '@/lib/tenantArrears';
-import { receivedAmount } from '@/lib/tenantPaymentMath';
+import { openAmount, receivedAmount } from '@/lib/tenantPaymentMath';
 
 /**
  * Kennzahlen je Objekt für die Karte „Objekt" im Häuser-Tab (22.11.2026).
@@ -12,6 +12,10 @@ import { receivedAmount } from '@/lib/tenantPaymentMath';
  *   im Jahr. Fehlt das Datum: Fälligkeit.
  * - Jahresmiete Soll = heutige Warmmiete × 12 (Mietänderungen berücksichtigt).
  * - Kaltmiete je m² = heutige Kaltmiete / Wohnfläche.
+ * - Monat/Soll bis heute/Stand laufender Monat (06.12.2026, Übersichtskarten
+ *   „Festvermietung" in `Dashboard/LongTermRentalOverview.tsx`): Eingang im
+ *   laufenden Monat (`receivedAmount`), Soll = Summe der bis heute fälligen
+ *   Monatsmieten im Jahr (die Zeilen tragen die damals gültige Miete).
  *
  * Buchungen (aus `bookings`, Anreise im laufenden Jahr, ohne Stornos):
  * - `booking_amount` ist die AUSZAHLUNG des Portals, nicht der Gastpreis
@@ -31,6 +35,14 @@ export interface PropertyFigures {
   rentReceivedYear: number;
   /** Festvermietung: heutige Warmmiete × 12 */
   rentTargetYear: number;
+  /** Festvermietung: eingegangenes Geld im laufenden Monat */
+  rentReceivedMonth: number;
+  /** Festvermietung: Summe der Monatsmieten mit Fälligkeit im Jahr bis heute (Soll bis heute) */
+  rentDueYearToDate: number;
+  /** Festvermietung: Monatsmiete des laufenden Monats — bezahlt, offen oder (noch) nicht angelegt */
+  currentMonthRent: { status: 'paid' | 'open'; dueDate: string; paymentDate: string | null; open: number } | null;
+  /** Festvermietung: nächste angelegte Fälligkeit nach heute (null, wenn noch keine Zeile existiert) */
+  nextDueDate: string | null;
   /** Kaltmiete je m² (0, wenn keine Fläche) */
   coldRentPerSqm: number;
   /** Volle Jahre seit Vertragsbeginn (null ohne Datum) */
@@ -62,6 +74,33 @@ export const buildPropertyFigures = (input: PropertyFigureInput): PropertyFigure
     .filter(p => p.status === 'paid' && (p.payment_date ?? p.due_date)?.startsWith(yearPrefix))
     .reduce((s, p) => s + receivedAmount(p), 0);
 
+  const todayISO = format(today, 'yyyy-MM-dd');
+  const monthPrefix = todayISO.slice(0, 7);
+  const rentRows = payments.filter(p => p.payment_type !== 'special' && p.status !== 'cancelled');
+
+  const rentReceivedMonth = payments
+    .filter(p => p.status === 'paid' && (p.payment_date ?? p.due_date)?.startsWith(monthPrefix))
+    .reduce((s, p) => s + receivedAmount(p), 0);
+
+  const rentDueYearToDate = rentRows
+    .filter(p => p.due_date?.startsWith(yearPrefix) && p.due_date <= todayISO)
+    .reduce((s, p) => s + Number(p.amount), 0);
+
+  const monthRow = rentRows.find(p => p.due_date?.startsWith(monthPrefix));
+  const currentMonthRent = monthRow
+    ? {
+        status: (monthRow.status === 'paid' ? 'paid' : 'open') as 'paid' | 'open',
+        dueDate: monthRow.due_date,
+        paymentDate: monthRow.payment_date ?? null,
+        open: openAmount(monthRow),
+      }
+    : null;
+
+  const nextDueDate = rentRows
+    .map(p => p.due_date)
+    .filter((d): d is string => !!d && d > todayISO)
+    .sort()[0] ?? null;
+
   const yearBookings = bookings.filter(b => b.check_in.startsWith(yearPrefix));
   const nightsYear = yearBookings.reduce(
     (s, b) => s + Math.max(0, differenceInCalendarDays(parseISO(b.check_out.slice(0, 10)), parseISO(b.check_in.slice(0, 10)))),
@@ -73,6 +112,10 @@ export const buildPropertyFigures = (input: PropertyFigureInput): PropertyFigure
     year,
     rentReceivedYear,
     rentTargetYear: (activeRent + activeAdditionalCosts) * 12,
+    rentReceivedMonth,
+    rentDueYearToDate,
+    currentMonthRent,
+    nextDueDate,
     coldRentPerSqm: livingAreaSqm > 0 && activeRent > 0 ? activeRent / livingAreaSqm : 0,
     tenantYears: contractStart ? Math.max(0, differenceInYears(today, parseISO(contractStart))) : null,
     bookingsYear: yearBookings.length,

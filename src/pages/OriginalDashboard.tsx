@@ -53,6 +53,7 @@ const UsageReportDialog = lazy(() =>
 );
 import { supabase } from '@/integrations/supabase/client';
 import { SystemStatusButton } from '@/components/layout/SystemStatus';
+import LongTermRentalOverview from '@/components/Dashboard/LongTermRentalOverview';
 import { useOptimizedLinenManagement } from '@/hooks/useOptimizedLinenManagement';
 import { getLinenStatusEmoji, getHouseIcon } from '@/lib/utils';
 import { useExternalSync } from '@/hooks/useExternalSync';
@@ -1468,6 +1469,9 @@ const OriginalDashboard = () => {
             </CardContent>
           </Card>
         </div>
+
+        {/* Festvermietung (06.12.2026): Summen + Karte je Objekt, ein-/ausblendbar */}
+        <LongTermRentalOverview />
 
         {/* Navigation als Karten-Buttons */}
         <div className="mb-4 sm:mb-6">
