@@ -131,6 +131,10 @@ export interface TenantInfo {
   tenant_phone?: string;
   contract_start?: string;
   contract_end?: string;
+  /** Vereinbartes Mietende, wenn früher als contract_end (z. B. Verbleib unter Bedingung bis contract_end) */
+  mietende?: string | null;
+  /** Bedingung für den Verbleib zwischen mietende und contract_end */
+  stay_condition?: string | null;
   monthly_rent?: number;
   additional_costs?: number;
   deposit_amount?: number;

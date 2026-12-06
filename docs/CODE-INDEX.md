@@ -340,6 +340,11 @@ Cache wie der Häuser-Tab); Miete heute über Mietänderungen (`activeRent`/`act
 `tenant_info.monthly_rent`, das nach Mieterhöhungen veraltet ist); Geld über `receivedAmount`
 (`lib/tenantPaymentMath.ts`); neue Felder in `lib/propertyFigures.ts`: `rentReceivedMonth`,
 `rentDueYearToDate`, `currentMonthRent`, `nextDueDate` (Tests `src/test/propertyFigures.test.ts`).
+Mietende vor Vertragsende (06.12.2026): `tenant_info.mietende` = vereinbartes Mietende,
+`tenant_info.stay_condition` = Bedingung für den Verbleib bis `contract_end`. `contract_end` bleibt der letzte
+Tag, bis zu dem Mieten angelegt werden (`generate-tenant-payments`, Soll in `TenantPayments`). Karte zeigt
+„Mietende … · Verbleib bis …, wenn …". Pflege im Haus-Dialog (`EditHouseDialog`); der Dialog behält beim
+Speichern jetzt alle übrigen `tenant_info`-Felder (vorher gingen unbekannte Felder verloren).
 
 ---
 
