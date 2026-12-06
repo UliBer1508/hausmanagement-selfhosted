@@ -32,6 +32,8 @@ export interface PropertyBooking {
 export interface PropertyStatus extends PropertyStatusResult {
   houseId: string;
   name: string;
+  /** Adresse (Übersichtskarten Festvermietung, 06.12.2026) */
+  address: string | null;
   propertyType: string | null;
   rentalType: string | null;
   tenantInfo: TenantInfo | null;
@@ -50,6 +52,7 @@ export const PROPERTY_STATUS_KEY = ['property-status'];
 interface HouseRow {
   id: string;
   name: string | null;
+  address: string | null;
   property_type: string | null;
   rental_type: string | null;
   tenant_info: TenantInfo | null;
@@ -86,7 +89,7 @@ export const usePropertyStatus = () =>
       const todayISO = format(today, 'yyyy-MM-dd');
 
       const results: LooseResult[] = await Promise.all([
-        table('houses').select('id, name, property_type, rental_type, tenant_info, living_area_sqm').order('name'),
+        table('houses').select('id, name, address, property_type, rental_type, tenant_info, living_area_sqm').order('name'),
         table('tenant_payments').select('house_id, amount, status, due_date, payment_date, payment_type, allocated_amount'),
         table('tenant_rent_changes').select('*'),
         table('utility_statements').select('house_id, year, status, sent_at'),
@@ -149,6 +152,7 @@ export const usePropertyStatus = () =>
           ...result,
           houseId: h.id,
           name,
+          address: h.address,
           propertyType: h.property_type,
           rentalType: h.rental_type,
           tenantInfo: h.tenant_info,

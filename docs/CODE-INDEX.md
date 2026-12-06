@@ -328,6 +328,19 @@ Modellwahl (Secret `GEMINI_MODEL`). Details: `docs/Gemini-Anbindung.md`.
   `CleaningsCard`, `LinenDeliveriesCard`, `RevenueCard`, `OperationsDashboard`,
   `TimeRangeTabs`
 
+**Festvermietung über der Tab-Navigation (06.12.2026):** `Dashboard/LongTermRentalOverview.tsx`,
+eingebunden in `pages/OriginalDashboard.tsx` direkt unter den vier Kopfkacheln
+(Ferienhäuser · Aktive Buchungen · Reinigungsaufträge · Wäschebedarf), also auf JEDEM Tab sichtbar.
+Summenleiste (Soll-Miete/Monat, Eingang laufender Monat + Rückstand, Einnahmen Jahr gegen Soll bis heute,
+vermietet x/y) und eine Karte je Objekt mit `rental_type = 'long_term'` (Name, Adresse, Status
+Vermietet/Rückstand/Frei, Warmmiete = Miete + NK, Jahr Ist/Soll, Stand laufender Monat).
+Checkbox „Festvermietung anzeigen", gemerkt in `localStorage` (`overview-show-long-term`).
+**Keine eigene Rechnung:** Daten aus `hooks/usePropertyStatus.ts` (Key `['property-status']`, derselbe
+Cache wie der Häuser-Tab); Miete heute über Mietänderungen (`activeRent`/`activeAdditionalCosts`, NICHT
+`tenant_info.monthly_rent`, das nach Mieterhöhungen veraltet ist); Geld über `receivedAmount`
+(`lib/tenantPaymentMath.ts`); neue Felder in `lib/propertyFigures.ts`: `rentReceivedMonth`,
+`rentDueYearToDate`, `currentMonthRent`, `nextDueDate` (Tests `src/test/propertyFigures.test.ts`).
+
 ---
 
 ## 5. Modul „Buchungen" (Tab 📅)
@@ -585,7 +598,7 @@ angeboten bekommt, entscheidet allein `getCategoriesForHouse()` in
 - Vermietungskarte: Zeitschiene der Neuvermietung `Houses/RentalDealTimeline.tsx` (6 Schritte Angebot → Vertrag gültig, mit Datum) und Stand groß/farbig mit nächstem Schritt (`dealStand`), 30.11.2026. Der erste offene Schritt ist orange mit Hinweis „als Nächstes · offen“ (noch nicht passiert).
 - Mietvertrags-Karte und Haus-Dialog (Tab Mietvertrag): Link zum unterschriebenen Vertrag `Houses/TenantContractLink.tsx` (30.11.2026) — „Mietvertrag öffnen“ (RentalContractDialog, dort Versand an den Mieter) und „PDF (OneDrive)“; Daten `useHouseSignedContract` (Key `['rental-contract-house-signed', houseId]`).
 - Mietvertrags-Karte: Reihenfolge Warmmiete (fett) · NK-Vorauszahlung · Kaltmiete · „Miete gültig seit" (letzte wirksame Mietänderung, sonst Vertragsbeginn; `activeRentSince`).
-- Status der Mietobjekte bewusst NUR im Häuser-Tab, nicht in der Übersicht (Uli-Vorgabe 22.11.2026).
+- Details der Mietobjekte (Issues/To-dos, Vertrag) bleiben im Häuser-Tab (Uli-Vorgabe 22.11.2026). Seit 06.12.2026 zeigt die Übersicht kompakt Status und Einnahmen je Objekt (`Dashboard/LongTermRentalOverview.tsx`, Uli-Auftrag) — gleiche Datenquelle `usePropertyStatus`.
 
 Anlegen/Bearbeiten: `CreateHouseDialog.tsx`, `EditHouseDialog.tsx`
 (enthält die Sub-Tabs für ein Haus, u. a.):
