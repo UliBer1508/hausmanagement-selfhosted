@@ -148,6 +148,9 @@ const LongTermRentalOverview = () => {
               const tenant = p.tenantInfo?.tenant_name?.trim();
               const start = p.tenantInfo?.contract_start;
               const end = p.tenantInfo?.contract_end;
+              // Vereinbartes Mietende vor dem Vertragsende = Verbleib unter Bedingung (Winthirstraße, 06.12.2026)
+              const agreedEnd = p.tenantInfo?.mietende && (!end || p.tenantInfo.mietende < end) ? p.tenantInfo.mietende : null;
+              const condition = p.tenantInfo?.stay_condition?.trim();
               const vacantIssue = p.issues.find(i => i.key === 'vacant');
               const month = f.currentMonthRent;
 
@@ -179,7 +182,16 @@ const LongTermRentalOverview = () => {
                         <>
                           <span className="font-semibold">{tenant}</span>
                           {start && <> · seit {format(parseISO(start), 'MM/yyyy')}</>}
-                          {end && <span className="font-medium text-amber-700"> · Vertragsende {format(parseISO(end), 'dd.MM.yyyy')}</span>}
+                          {agreedEnd ? (
+                            <span className="font-medium text-amber-700"> · Mietende {format(parseISO(agreedEnd), 'dd.MM.yyyy')}</span>
+                          ) : end && (
+                            <span className="font-medium text-amber-700"> · Vertragsende {format(parseISO(end), 'dd.MM.yyyy')}</span>
+                          )}
+                          {agreedEnd && end && (
+                            <span className="mt-0.5 block text-xs text-muted-foreground">
+                              Verbleib bis {format(parseISO(end), 'dd.MM.yyyy')}{condition ? `, wenn ${condition}` : ''}
+                            </span>
+                          )}
                         </>
                       ) : (
                         'Kein Mieter'

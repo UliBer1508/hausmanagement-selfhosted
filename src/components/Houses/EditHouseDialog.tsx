@@ -61,7 +61,9 @@ const EditHouseDialog = ({ house, open, onOpenChange }: EditHouseDialogProps) =>
     deposit_amount: house?.tenant_info?.deposit_amount || 0,
     payment_day: house?.tenant_info?.payment_day || 1,
     payment_method: house?.tenant_info?.payment_method || 'bank_transfer',
-    notes: house?.tenant_info?.notes || ''
+    notes: house?.tenant_info?.notes || '',
+    mietende: house?.tenant_info?.mietende || '',
+    stay_condition: house?.tenant_info?.stay_condition || ''
   });
 
   const [isUnlimitedContract, setIsUnlimitedContract] = useState(!house?.tenant_info?.contract_end);
@@ -209,9 +211,13 @@ const EditHouseDialog = ({ house, open, onOpenChange }: EditHouseDialogProps) =>
       // 3. Nur tenant_info speichern wenn long_term
       if (formData.rental_type === 'long_term') {
         // Leerer contract_end String wird als null gespeichert
+        // Gespeicherte Felder, die der Dialog nicht kennt, bleiben erhalten (06.12.2026).
         updates.tenant_info = {
+          ...(house.tenant_info ?? {}),
           ...tenantInfo,
-          contract_end: tenantInfo.contract_end || null
+          contract_end: tenantInfo.contract_end || null,
+          mietende: tenantInfo.mietende || null,
+          stay_condition: tenantInfo.stay_condition.trim() || null
         };
       }
 
@@ -291,7 +297,9 @@ const EditHouseDialog = ({ house, open, onOpenChange }: EditHouseDialogProps) =>
           deposit_amount: house.tenant_info.deposit_amount || 0,
           payment_day: house.tenant_info.payment_day || 1,
           payment_method: house.tenant_info.payment_method || 'bank_transfer',
-          notes: house.tenant_info.notes || ''
+          notes: house.tenant_info.notes || '',
+          mietende: house.tenant_info.mietende || '',
+          stay_condition: house.tenant_info.stay_condition || ''
         });
       }
     }
@@ -763,6 +771,29 @@ const EditHouseDialog = ({ house, open, onOpenChange }: EditHouseDialogProps) =>
                           className={isUnlimitedContract ? 'bg-muted cursor-not-allowed' : ''}
                         />
                       </div>
+                    </div>
+                  </div>
+
+                  {/* Vereinbartes Mietende vor dem Vertragsende (06.12.2026): Vertragsende bleibt der
+                      letzte Tag, bis zu dem Mieten angelegt werden (generate-tenant-payments) */}
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="mietende">Vereinbartes Mietende (falls früher)</Label>
+                      <Input
+                        id="mietende"
+                        type="date"
+                        value={tenantInfo.mietende}
+                        onChange={(e) => setTenantInfo({...tenantInfo, mietende: e.target.value})}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="stay_condition">Bedingung für Verbleib bis Vertragsende</Label>
+                      <Input
+                        id="stay_condition"
+                        value={tenantInfo.stay_condition}
+                        onChange={(e) => setTenantInfo({...tenantInfo, stay_condition: e.target.value})}
+                        placeholder="z. B. jede Miete pünktlich bezahlt wird"
+                      />
                     </div>
                   </div>
 
