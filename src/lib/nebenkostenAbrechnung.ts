@@ -248,6 +248,19 @@ export function leseHeizkostenAufteilung(zeilen: string[]): HeizkostenAufteilung
 /** Summe eines Teils (Grund + Verbrauch). */
 export const teilSumme = (t: HeizkostenTeil) => Math.round((t.grundkosten + t.verbrauchskosten) * 100) / 100;
 
+/**
+ * Ergebnis für ein PDF ohne Abrechnungsdaten (Anschreiben, Rundschreiben).
+ * Wird gespeichert, damit der Status „keine Abrechnungsdaten" zeigt statt
+ * dauerhaft „noch nicht gelesen" — gelesen wurde ja.
+ */
+export function ohneAbrechnungsdaten(heute = new Date()): GeleseneNebenkosten {
+  return {
+    version: 1, art: 'unbekannt', jahr: null, positionen: [], summe_umlagefaehig: null,
+    heizkosten: null, co2_vermieter: null, heizkosten_aufteilung: null, ergebnis: null,
+    gelesen_am: heute.toISOString(), uebernahme: null,
+  };
+}
+
 /* ================================================================
    Zuordnung Abrechnungsposition -> Kostenart (utility_cost_categories)
    ================================================================ */

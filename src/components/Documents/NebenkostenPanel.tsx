@@ -7,7 +7,7 @@ import { AlertTriangle, CircleCheck, Loader2, Upload } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { leseDateiText } from '@/lib/pdfText';
 import {
-  bildeZeilen, leseNebenkostenAbrechnung, teilSumme, type GeleseneNebenkosten,
+  bildeZeilen, leseNebenkostenAbrechnung, ohneAbrechnungsdaten, teilSumme, type GeleseneNebenkosten,
 } from '@/lib/nebenkostenAbrechnung';
 import {
   nebenkostenText, useNebenkostenHaeuser, useNebenkostenKontext, useNebenkostenUebernehmen, useSaveNebenkosten,
@@ -76,7 +76,10 @@ export default function NebenkostenPanel({ documentId, fileName, houseId, nebenk
     setLiest(true);
     try {
       const gelesen = leseNebenkostenAbrechnung(await leseDateiText(f));
-      if (!gelesen) throw new Error('In diesem PDF wurde keine Nebenkosten- bzw. Hausgeldabrechnung erkannt.');
+      if (!gelesen) {
+        await speichern.mutateAsync({ documentId, n: ohneAbrechnungsdaten() });
+        throw new Error('In diesem PDF wurde keine Nebenkosten- bzw. Hausgeldabrechnung erkannt.');
+      }
       // Eine frühere Übernahme bleibt vermerkt.
       await speichern.mutateAsync({ documentId, n: { ...gelesen, uebernahme: n?.uebernahme ?? null } });
       setAenderungen({});
@@ -110,6 +113,19 @@ export default function NebenkostenPanel({ documentId, fileName, houseId, nebenk
         <p className="text-sm text-muted-foreground">
           Diese Abrechnung ist noch nicht gelesen. Wähle dasselbe PDF von deinem PC — die
           umlagefähigen Kosten und die Heizkosten werden gelesen und zur Übernahme vorgeschlagen.
+        </p>
+        {pdfKnopf}
+      </div>
+    );
+  }
+
+  if (n.art === 'unbekannt') {
+    return (
+      <div className="space-y-2">
+        <p className="text-sm text-muted-foreground">
+          Dieses PDF enthält keine Abrechnungsdaten — weder „Umlagefähige Ausgaben" noch eine
+          Heizkostenabrechnung (z. B. ein Anschreiben oder Rundschreiben). Es gibt nichts zu
+          übernehmen. Wenn es keine Abrechnung ist, passt ein anderer Dokumenttyp besser.
         </p>
         {pdfKnopf}
       </div>

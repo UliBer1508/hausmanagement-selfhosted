@@ -77,6 +77,10 @@ describe('dokumentStatus — Nebenkostenabrechnung (SQL 87)', () => {
     const s = dokumentStatus({ ...nk, nebenkosten: { art: 'abrechnung', jahr: 2025, uebernommen_am: '2026-12-09T12:00:00Z' } });
     expect(s).toMatchObject({ zustand: 'erfasst', offen: false, text: 'übernommen 09.12.2026 · 2025' });
   });
+  it('PDF ohne Abrechnungsdaten ist erledigt', () => {
+    const s = dokumentStatus({ ...nk, nebenkosten: { art: 'unbekannt', jahr: null, uebernommen_am: null } });
+    expect(s).toMatchObject({ zustand: 'erfasst', offen: false, text: 'gelesen · keine Abrechnungsdaten' });
+  });
   it('Wirtschaftsplan braucht keine Uebernahme', () => {
     const s = dokumentStatus({ ...nk, nebenkosten: { art: 'wirtschaftsplan', jahr: 2025, uebernommen_am: null } });
     expect(s).toMatchObject({ zustand: 'erfasst', offen: false, text: 'Wirtschaftsplan 2025 · keine Übernahme' });

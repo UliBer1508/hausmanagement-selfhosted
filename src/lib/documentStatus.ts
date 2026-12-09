@@ -118,6 +118,9 @@ export function dokumentStatus(e: StatusEingabe): DokStatus | null {
   if (e.pruefung === 'nebenkosten') {
     const n = e.nebenkosten;
     if (!n) return { zustand: 'pruefen', text: 'noch nicht gelesen', offen: true };
+    if (n.art === 'unbekannt') {
+      return { zustand: 'erfasst', text: 'gelesen · keine Abrechnungsdaten', offen: false };
+    }
     if (n.art === 'wirtschaftsplan') {
       return { zustand: 'erfasst', text: `Wirtschaftsplan${n.jahr ? ` ${n.jahr}` : ''} · keine Übernahme`, offen: false };
     }
