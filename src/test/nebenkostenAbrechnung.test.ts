@@ -44,15 +44,21 @@ Kostenart Betrag : Gesamteinheiten = Kosten je X Ihre = Ihre
 Kosten f r Warmwasser 16.256,75 EUR (5)
 30% Grundkosten 4.877,03 EUR 4160,09 m   Wohnfl   che 1,17233762 133,52 156,53 EUR
 In Ihren Kosten von 156,53 Euro enthalten: CO2-Emission 228 kg,
+CO2-Kostenanteil Vermieter 1,49 Euro | Mieter 13,41 Euro
 70% Verbrauchskosten 11.379,72 EUR 444,654 m   Wasser 25,59230323 34,660 887,03 EUR
+CO2-Kostenanteil Vermieter 8,44 Euro | Mieter 75,97 Euro
 Kosten f r Fremd bis 9.575,88 EUR (8)
 11.06.25
 30% Grundkosten 2.872,76 EUR 1895,33 m   Wohnfl   che 1,51570439 76,77 116,36 EUR
+CO2-Kostenanteil Vermieter 1,15 Euro | Mieter 10,37 Euro
 70% Verbrauchskosten 6.703,12 EUR 2879,4 Verbrauchswerte 2,32795721 343,5 799,65 EUR
+CO2-Kostenanteil Vermieter 7,92 Euro | Mieter 71,26 Euro
 Kosten f r 6.995,77 EUR (9)
 Heizkostenverteiler
 30% Grundkosten 2.098,73 EUR 1400,89 m   Wohnfl   che 1,49814047 56,75 85,02 EUR
+CO2-Kostenanteil Vermieter 0,85 Euro | Mieter 7,67 Euro
 70% Verbrauchskosten 4.897,04 EUR 145414 Verbrauchswerte 0,03367654 23110 778,26 EUR
+CO2-Kostenanteil Vermieter 7,79 Euro | Mieter 70,17 Euro
 Kosten f r Kaltwasser 9.248,97 EUR 1975,277 m   Wasser 4,68236607 120,047 (T) 562,10 EUR (4)
 Verteilung der Kosten Ihre Abrechnung
 Ihre Gesamtkosten 3.384,95 EUR
@@ -70,6 +76,7 @@ const KAT = [
   { id: 'rwa', name: 'Wartung RWA' }, { id: 'sonst', name: 'Sonstige Betriebskosten' },
   { id: 'park', name: 'Parkautomat' }, { id: 'garage', name: 'Betriebskosten Garage' },
   { id: 'heiz1', name: 'Heizkosten' }, { id: 'heiz2', name: 'Heizkosten' },
+  { id: 'ww', name: 'Warmwasser' }, { id: 'wasser', name: 'Wasserversorgung' },
 ];
 
 describe('leseNebenkostenAbrechnung', () => {
@@ -101,8 +108,8 @@ describe('leseNebenkostenAbrechnung', () => {
 
   it('Heizkosten aufgeschlüsselt: Heizung, Warm- und Kaltwasser mit Verbrauch', () => {
     expect(n.heizkosten_aufteilung).toEqual({
-      heizung: { grundkosten: 201.38, verbrauchskosten: 1577.91, menge_m3: null },
-      warmwasser: { grundkosten: 156.53, verbrauchskosten: 887.03, menge_m3: 34.66 },
+      heizung: { grundkosten: 201.38, verbrauchskosten: 1577.91, menge_m3: null, co2_vermieter: 17.71 },
+      warmwasser: { grundkosten: 156.53, verbrauchskosten: 887.03, menge_m3: 34.66, co2_vermieter: 9.93 },
       kaltwasser: { grundkosten: 0, verbrauchskosten: 562.1, menge_m3: 120.047, geschaetzt: true },
     });
   });
@@ -139,14 +146,27 @@ describe('Zuordnung zu Kostenarten', () => {
     expect(schlageKategorieVor('Dach- u. Balkonrinnenreinigung', KAT, [], frueher)).toBe('dachr');
   });
 
-  it('Zeilen: 0-Beträge nicht übernehmen, Heizkosten mit CO2-Abzug', () => {
+  it('Zeilen: 0-Beträge nicht übernehmen; Heizung, Warmwasser, Kaltwasser getrennt mit CO2-Abzug je Teil', () => {
     const n = leseNebenkostenAbrechnung(ABRECHNUNG)!;
     const z = bildeZeilen(n, KAT, ['heiz2'], {}, true);
     expect(z.find((x) => x.name === 'Wartung Parkautomat')?.uebernehmen).toBe(false);
-    const heiz = z.find((x) => x.key === 'heiz')!;
-    expect(heiz.betrag).toBe(3357.3);
-    expect(heiz.kategorie_id).toBe('heiz2');
-    expect(bildeZeilen(n, KAT, [], {}, false).find((x) => x.key === 'heiz')!.betrag).toBe(3384.95);
+    const teil = (k: string) => z.find((x) => x.key === k)!;
+    // CO2 gesamt 27,65; je Teil 17,71 + 9,93 = 27,64 -> Rest 0,01 auf die Heizung
+    expect(teil('heiz')).toMatchObject({ name: 'Heizung', betrag: 1761.57, kategorie_id: 'heiz2' });
+    expect(teil('ww')).toMatchObject({ betrag: 1033.63, kategorie_id: 'ww' });
+    expect(teil('kw')).toMatchObject({ betrag: 562.1, kategorie_id: 'wasser' });
+    expect(teil('kw').notiz).toContain('120,047 m³');
+    const summe = Math.round((teil('heiz').betrag + teil('ww').betrag + teil('kw').betrag) * 100) / 100;
+    expect(summe).toBe(3357.3); // 3.384,95 − 27,65
+    const ohne = bildeZeilen(n, KAT, [], {}, false);
+    expect(ohne.find((x) => x.key === 'ww')!.betrag).toBe(1043.56);
+  });
+
+  it('ohne Aufschlüsselung eine Heizkosten-Zeile', () => {
+    const n = { ...leseNebenkostenAbrechnung(ABRECHNUNG)!, heizkosten_aufteilung: null };
+    const z = bildeZeilen(n, KAT, ['heiz2'], {}, true);
+    expect(z.find((x) => x.key === 'heiz')).toMatchObject({ betrag: 3357.3, kategorie_id: 'heiz2' });
+    expect(z.some((x) => x.key === 'ww')).toBe(false);
   });
 
   it('je Kostenart zusammengefasst', () => {
@@ -155,7 +175,7 @@ describe('Zuordnung zu Kostenarten', () => {
       { key: 'b', name: 'B', betrag: 2.2, kategorie_id: 'x', uebernehmen: true },
       { key: 'c', name: 'C', betrag: 5, kategorie_id: 'y', uebernehmen: false },
     ]);
-    expect(r).toEqual([{ kategorie_id: 'x', betrag: 3.3, namen: ['A', 'B'] }]);
+    expect(r).toEqual([{ kategorie_id: 'x', betrag: 3.3, namen: ['A', 'B'], notizen: [] }]);
   });
 });
 

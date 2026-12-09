@@ -118,11 +118,14 @@ Ablauf:
    `utility_costs` (bestehende werden überschrieben, Verteilerschlüssel bleibt).
 
 Regeln:
-- **Heizkosten** = „Ihre Gesamtkosten" der KALO-Abrechnung (enthält Heizung,
-  Warmwasser und Kaltwasser/Abwasser). Die Aufteilung mit Verbrauch in m³ steht
-  im Panel und in der Notiz der Heizkosten-Zeile.
-- **CO₂-Vermieteranteil** (CO2KostAufG) wird standardmäßig von den Heizkosten
-  abgezogen (abwählbar).
+- **Heizkosten** = „Ihre Gesamtkosten" der KALO-Abrechnung. Ist die
+  Aufschlüsselung lesbar (Summe passt), werden DREI Kostenarten übernommen:
+  Heizkosten (nur Heizung), Warmwasser, Wasserversorgung (Kaltwasser inkl.
+  Abwasser) — mit Verbrauch in m³ in der Notiz. Sonst eine Zeile „Heiz- und
+  Wasserkosten" (Nachtrag 09.12.2026: Wasser war in der Abrechnung an den
+  Mieter sonst nicht sichtbar).
+- **CO₂-Vermieteranteil** (CO2KostAufG) wird standardmäßig abgezogen
+  (abwählbar), je Teil so, wie KALO ihn ausweist; Rundungsrest auf die Heizung.
 - **Wirtschaftsplan** wird erkannt und nicht übernommen.
 - **Grundsteuer** steht nicht in der WEG-Abrechnung — das Panel erinnert, wenn
   sie im Vorjahr erfasst war und im Abrechnungsjahr fehlt.
