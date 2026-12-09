@@ -86,3 +86,13 @@ describe('dokumentStatus — Nebenkostenabrechnung (SQL 87)', () => {
     expect(s).toMatchObject({ zustand: 'erfasst', offen: false, text: 'Wirtschaftsplan 2025 · keine Übernahme' });
   });
 });
+
+describe('dokumentStatus — abgelegte Abrechnung an den Mieter', () => {
+  it('ist erledigt', () => {
+    const s = dokumentStatus({
+      pruefung: 'nebenkosten', zahlart: null, faellig_am: null, bezahlt_am: null, rechnung: null, buchung: null,
+      heute: '2026-12-09', nebenkosten: { art: 'mieterabrechnung', jahr: 2025, uebernommen_am: null },
+    });
+    expect(s).toMatchObject({ zustand: 'erfasst', offen: false, text: 'Abrechnung an Mieter 2025' });
+  });
+});

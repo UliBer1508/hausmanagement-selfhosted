@@ -1282,6 +1282,14 @@ bezahlte Monatsmieten, Mietbeginn/-ende im Jahr, Frist § 556 Abs. 3 BGB. Angeze
 `Tenants/UtilityStatementGenerator.tsx` (live), gespeichert in `utility_statements.kommentar` beim
 Erstellen/Neu berechnen (`useGenerateStatement`). Belege: `useNebenkostenBelege` (useNebenkosten.ts).
 
+**Abrechnung an den Mieter ablegen (NEU 09.12.2026):** Knopf „In Dokumente ablegen" in
+`UtilityStatementGenerator` (ab Status Finalisiert). PDF aus `lib/utilityStatementPdf.ts`
+(`utilityStatementPdfFile`, gleicher Aufbau wie „Als PDF exportieren"), Ziel über `abrechnungsAblage`
+(useNebenkosten.ts: Typ mit Prüfung `nebenkosten`, Ordner der Nebenkosten-Unterlagen des Objekts bzw.
+„<Objektordner>/Nebenkostenabrechnung <Jahr>"), Upload über `useUploadDocument`, Zuordnung Haus + Mieter,
+Markierung `documents.nebenkosten.art = 'mieterabrechnung'` (Status „Abrechnung an Mieter <Jahr>").
+Anlass: In der installierten App öffnet `doc.save` nur die Vorschau.
+
 **Zuordnungsart „Mieter" (NEU 09.12.2026, SQL 87):** `LinkTarget` `mieter`, `entity_id` = `house_id`
 (Mieter steht in `houses.tenant_info`, keine eigene Tabelle). Wie `verfahren`: als 1. Zuordnung wird das
 Haus Hauptbezug/Ablageort, der Mieter kommt in `document_links`. Stellen: `LinkTarget`, `useEntities`,
