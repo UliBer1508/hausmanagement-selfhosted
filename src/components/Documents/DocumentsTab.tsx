@@ -3,7 +3,7 @@ import {
   Search, Plus, X, Upload, FileText, Image as ImageIcon, Folder, FolderPlus,
   ChevronRight, ExternalLink, Trash2, Settings2, List, FolderTree,
   ArrowLeft, AlertTriangle, Loader2, HardDrive, Cloud, Check, StickyNote,
-  ScanLine, Sparkles, Anchor, CircleCheck,
+  ScanLine, Sparkles, Anchor, CircleCheck, Pencil,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -512,6 +512,7 @@ export default function DocumentsTab() {
       {statusDoc && (
         <StatusDialog d={statusDoc} status={statusVon.get(statusDoc.id) ?? null}
           onClose={() => setStatusDocId(null)}
+          onTyp={() => { const id = statusDoc.id; setStatusDocId(null); setTypDocId(id); }}
           onBuchungAnlegen={(a) => { const p = prefillAus(statusDoc, a); setStatusDocId(null); setBuchungPrefill(p); }} />
       )}
       {/* Normales Buchungsformular, vorausgefuellt — gespeichert wird ueber
@@ -552,6 +553,7 @@ function Row({ d, onRemove, onNote, onTyp, hidePath, status, onStatus, onPaid }:
           <button type="button" onClick={onTyp} title="Dokumenttyp ändern" disabled={!onTyp}>
             <Badge variant="secondary" className={cn(color, onTyp && 'cursor-pointer hover:opacity-80')}>
               {d.document_types?.name ?? 'ohne Typ'}
+              {onTyp && <Pencil className="ml-1 h-3 w-3 opacity-60" />}
             </Badge>
           </button>
           {/* Status (SQL 62): Klick oeffnet Zahlungs-/Buchungsangaben */}
@@ -725,8 +727,8 @@ const ZAHLART_LABEL: Record<Zahlart, string> = {
  * dort aus der Rechnung und sind hier nicht editierbar, damit es keine zweite
  * Wahrheit gibt.
  */
-function StatusDialog({ d, status, onClose, onBuchungAnlegen }: {
-  d: DocumentRow; status: DokStatus | null; onClose: () => void;
+function StatusDialog({ d, status, onClose, onTyp, onBuchungAnlegen }: {
+  d: DocumentRow; status: DokStatus | null; onClose: () => void; onTyp: () => void;
   onBuchungAnlegen: (a: GeleseneBuchung) => void;
 }) {
   const { toast } = useToast();
@@ -790,7 +792,7 @@ function StatusDialog({ d, status, onClose, onBuchungAnlegen }: {
 
   return (
     <Dialog open onOpenChange={() => !busy && onClose()}>
-      <DialogContent className={pruefung === 'kontoauszug' || pruefung === 'nebenkosten' ? 'sm:max-w-3xl' : 'sm:max-w-lg'}>
+      <DialogContent className={cn('max-h-[90vh] overflow-y-auto', pruefung === 'kontoauszug' || pruefung === 'nebenkosten' ? 'sm:max-w-3xl' : 'sm:max-w-lg')}>
         <DialogHeader>
           <DialogTitle>
             {pruefung === 'buchung' ? 'Buchung' : pruefung === 'kontoauszug' ? 'Kontoauszug prüfen'
@@ -798,6 +800,14 @@ function StatusDialog({ d, status, onClose, onBuchungAnlegen }: {
           </DialogTitle>
           <DialogDescription className="truncate">{d.file_name}</DialogDescription>
         </DialogHeader>
+
+        {/* Typ ändern auch von hier (09.12.2026) — der Chip in der Liste war nicht als Knopf erkennbar */}
+        <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          Dokumenttyp: <span className="font-medium text-foreground">{d.document_types?.name ?? 'ohne Typ'}</span>
+          <Button variant="link" size="sm" className="h-auto p-0" onClick={onTyp}>
+            <Pencil className="mr-1 h-3.5 w-3.5" />Typ ändern
+          </Button>
+        </p>
 
         {status && (
           <p className={`w-fit rounded-full px-2.5 py-0.5 text-sm font-medium ${ZUSTAND_FARBE[status.zustand]}`}>

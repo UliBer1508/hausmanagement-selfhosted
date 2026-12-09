@@ -214,7 +214,7 @@ export default function NebenkostenPanel({ documentId, fileName, houseId, nebenk
       )}
 
       <div className="max-h-[50vh] overflow-y-auto rounded-md border">
-        <div className="sticky top-0 grid grid-cols-[24px_1fr_90px] gap-2 border-b bg-muted px-3 py-1.5 text-xs font-medium text-muted-foreground sm:grid-cols-[24px_1fr_90px_200px_90px]">
+        <div className="sticky top-0 grid grid-cols-[24px_minmax(0,1fr)_auto] gap-2 border-b bg-muted px-3 py-1.5 text-xs font-medium text-muted-foreground sm:grid-cols-[24px_1fr_90px_200px_90px]">
           <span />
           <span>Position (Ihr Anteil)</span>
           <span className="text-right">Betrag</span>
@@ -225,7 +225,7 @@ export default function NebenkostenPanel({ documentId, fileName, houseId, nebenk
           const sys = imSystem(z.kategorie_id);
           const anders = z.uebernehmen && sys != null && Math.abs(sys - z.betrag) >= 0.01;
           return (
-            <div key={z.key} className="grid grid-cols-[24px_1fr_90px] items-center gap-2 border-t px-3 py-1.5 text-sm first:border-t-0 sm:grid-cols-[24px_1fr_90px_200px_90px]">
+            <div key={z.key} className="grid grid-cols-[24px_minmax(0,1fr)_auto] items-center gap-2 border-t px-3 py-1.5 text-sm first:border-t-0 sm:grid-cols-[24px_1fr_90px_200px_90px]">
               <input type="checkbox" checked={z.uebernehmen} disabled={!z.kategorie_id}
                 onChange={(e) => setze(z.key, { uebernehmen: e.target.checked })} />
               <span className={z.uebernehmen ? '' : 'text-muted-foreground'}>{z.name}</span>
@@ -302,7 +302,9 @@ export default function NebenkostenPanel({ documentId, fileName, houseId, nebenk
             Grundsteuer {jahr} fehlt noch — sie steht nicht in der WEG-Abrechnung, sondern im Bescheid der Gemeinde.
           </p>
         )}
-        <p>Ein mitvermieteter Tiefgaragen-Stellplatz hat ein eigenes Blatt — das wird nicht gelesen.</p>
+        {n.stellplatz && (
+          <p>Der Tiefgaragen-Stellplatz steht als eigene Zeile oben — nur übernehmen, wenn er mitvermietet ist.</p>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">

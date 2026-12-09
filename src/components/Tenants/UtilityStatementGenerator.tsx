@@ -37,6 +37,7 @@ const STUFE_FARBE: Record<PruefPunkt['stufe'], string> = {
   hinweis: 'text-sky-700',
   warnung: 'text-amber-700 font-medium',
 };
+const eur = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
 const STUFE_ZEICHEN: Record<PruefPunkt['stufe'], string> = { ok: '✓', hinweis: 'ℹ', warnung: '⚠' };
 
 const currentYear = new Date().getFullYear();
@@ -56,7 +57,8 @@ const UtilityStatementGenerator = ({ houseId }: UtilityStatementGeneratorProps) 
   const { data: houses } = useHouses({ rental_type: 'long_term' });
   const [pickedHouseId, setSelectedHouseId] = useState<string | null>(houseId ?? null);
   const selectedHouseId = houseId ?? pickedHouseId;
-  const [selectedYear, setSelectedYear] = useState(currentYear); // Standard: aktuelles Jahr für vorläufige Abrechnung
+  // Standard: Vorjahr — abgerechnet wird das abgeschlossene Jahr; das laufende bleibt wählbar (09.12.2026).
+  const [selectedYear, setSelectedYear] = useState(currentYear - 1);
   const [manualPrepayments, setManualPrepayments] = useState<string>('');
   const statementCardRef = useRef<HTMLDivElement>(null);
 
@@ -207,7 +209,7 @@ const UtilityStatementGenerator = ({ houseId }: UtilityStatementGeneratorProps) 
   }
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       {/* Filter */}
       <Card>
         <CardContent className="pt-6">
@@ -252,8 +254,8 @@ const UtilityStatementGenerator = ({ houseId }: UtilityStatementGeneratorProps) 
           {/* Bestehende Abrechnung oder Vorschau */}
           <Card ref={statementCardRef}>
             <CardHeader className="pb-3">
-              <div className="flex items-center justify-between">
-                <CardTitle className="flex items-center gap-2 text-lg">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle className="flex flex-wrap items-center gap-2 text-lg">
                   <FileText className="h-5 w-5" />
                   Nebenkostenabrechnung {selectedYear}
                   {selectedYear === currentYear && (
@@ -275,23 +277,23 @@ const UtilityStatementGenerator = ({ houseId }: UtilityStatementGeneratorProps) 
                 </p>
               )}
             </CardHeader>
-            <CardContent className="space-y-6">
+            <CardContent className="min-w-0 space-y-6">
               {/* Header Info */}
               <div className="bg-muted/50 p-4 rounded-lg space-y-2">
-                <div className="flex justify-between text-sm">
+                <div className="flex flex-wrap justify-between gap-x-3 text-sm">
                   <span className="text-muted-foreground">Objekt:</span>
-                  <span className="font-medium">{selectedHouse?.name}</span>
+                  <span className="text-right font-medium">{selectedHouse?.name}</span>
                 </div>
-                <div className="flex justify-between text-sm">
+                <div className="flex flex-wrap justify-between gap-x-3 text-sm">
                   <span className="text-muted-foreground">Mieter:</span>
                   <span className="font-medium">{tenantInfo?.tenant_name || '-'}</span>
                 </div>
-                <div className="flex justify-between text-sm">
+                <div className="flex flex-wrap justify-between gap-x-3 text-sm">
                   <span className="text-muted-foreground">Abrechnungszeitraum:</span>
-                  <span className="font-medium">01.01.{selectedYear} - 31.12.{selectedYear}</span>
+                  <span className="text-right font-medium">01.01.{selectedYear} – 31.12.{selectedYear}</span>
                 </div>
                 {settings && (
-                  <div className="flex justify-between text-sm">
+                  <div className="flex flex-wrap justify-between gap-x-3 text-sm">
                     <span className="text-muted-foreground">Wohnfläche:</span>
                     <span className="font-medium">
                       {settings.tenant_area_sqm} m² von {settings.total_area_sqm} m² 
@@ -310,9 +312,9 @@ const UtilityStatementGenerator = ({ houseId }: UtilityStatementGeneratorProps) 
                     <TableHeader>
                       <TableRow>
                         <TableHead>Kostenart</TableHead>
-                        <TableHead className="text-right">Gesamt</TableHead>
+                        <TableHead className="hidden text-right sm:table-cell">Gesamt</TableHead>
                         <TableHead className="text-right">Ihr Anteil</TableHead>
-                        <TableHead className="text-center">Schlüssel</TableHead>
+                        <TableHead className="hidden text-center sm:table-cell">Schlüssel</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -320,10 +322,10 @@ const UtilityStatementGenerator = ({ houseId }: UtilityStatementGeneratorProps) 
                         ? existingStatement.cost_breakdown.map((item, idx) => (
                             <TableRow key={idx}>
                               <TableCell>{item.category_name}</TableCell>
-                              <TableCell className="text-right">{item.total_amount.toFixed(2)} €</TableCell>
-                              <TableCell className="text-right font-medium">{item.tenant_share.toFixed(2)} €</TableCell>
-                              <TableCell className="text-center text-sm text-muted-foreground">
-                                {item.percentage.toFixed(1)}%
+                              <TableCell className="hidden whitespace-nowrap text-right sm:table-cell">{eur(item.total_amount)}</TableCell>
+                              <TableCell className="whitespace-nowrap text-right font-medium">{eur(item.tenant_share)}</TableCell>
+                              <TableCell className="hidden text-center text-sm text-muted-foreground sm:table-cell">
+                                {item.percentage.toFixed(1).replace('.', ',')} %
                               </TableCell>
                             </TableRow>
                           ))
@@ -336,10 +338,10 @@ const UtilityStatementGenerator = ({ houseId }: UtilityStatementGeneratorProps) 
                             return (
                               <TableRow key={cost.id}>
                                 <TableCell>{cost.category?.name || 'Unbekannt'}</TableCell>
-                                <TableCell className="text-right">{cost.total_amount.toFixed(2)} €</TableCell>
-                                <TableCell className="text-right font-medium">{share.toFixed(2)} €</TableCell>
-                                <TableCell className="text-center text-sm text-muted-foreground">
-                                  {percentage.toFixed(1)}%
+                                <TableCell className="hidden whitespace-nowrap text-right sm:table-cell">{eur(cost.total_amount)}</TableCell>
+                                <TableCell className="whitespace-nowrap text-right font-medium">{eur(share)}</TableCell>
+                                <TableCell className="hidden text-center text-sm text-muted-foreground sm:table-cell">
+                                  {percentage.toFixed(1).replace('.', ',')} %
                                 </TableCell>
                               </TableRow>
                             );
@@ -354,8 +356,8 @@ const UtilityStatementGenerator = ({ houseId }: UtilityStatementGeneratorProps) 
                   <div className="space-y-3">
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">Summe Nebenkosten</span>
-                      <span className="font-medium">
-                        {(existingStatement?.tenant_share || tenantShare).toFixed(2)} €
+                      <span className="whitespace-nowrap font-medium">
+                        {eur(existingStatement?.tenant_share || tenantShare)}
                       </span>
                     </div>
 
@@ -379,7 +381,7 @@ const UtilityStatementGenerator = ({ houseId }: UtilityStatementGeneratorProps) 
                     {existingStatement && (
                       <div className="flex justify-between">
                         <span className="text-muted-foreground">- Ihre Vorauszahlungen</span>
-                        <span>-{existingStatement.prepayments.toFixed(2)} €</span>
+                        <span className="whitespace-nowrap">−{eur(existingStatement.prepayments)}</span>
                       </div>
                     )}
 
@@ -387,8 +389,8 @@ const UtilityStatementGenerator = ({ houseId }: UtilityStatementGeneratorProps) 
 
                     <div className="flex justify-between text-lg font-bold">
                       <span>{(existingStatement?.result || result) >= 0 ? 'NACHZAHLUNG' : 'GUTHABEN'}</span>
-                      <span className={(existingStatement?.result || result) >= 0 ? 'text-destructive' : 'text-green-600'}>
-                        {Math.abs(existingStatement?.result || result).toFixed(2)} €
+                      <span className={`whitespace-nowrap ${(existingStatement?.result || result) >= 0 ? 'text-destructive' : 'text-green-600'}`}>
+                        {eur(Math.abs(existingStatement?.result || result))}
                       </span>
                     </div>
                   </div>
@@ -400,7 +402,7 @@ const UtilityStatementGenerator = ({ houseId }: UtilityStatementGeneratorProps) 
               )}
 
               {/* Aktionen */}
-              <div className="flex gap-2 pt-4 border-t">
+              <div className="flex flex-wrap gap-2 pt-4 border-t">
                 {!existingStatement && costs?.length && settings ? (
                   <Button onClick={handleGenerate} disabled={generateStatement.isPending}>
                     <Calculator className="h-4 w-4 mr-2" />
@@ -503,20 +505,20 @@ const UtilityStatementGenerator = ({ houseId }: UtilityStatementGeneratorProps) 
                   {statements.map(stmt => (
                     <div 
                       key={stmt.id} 
-                      className={`flex items-center justify-between p-3 rounded-lg border ${
+                      className={`flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg border ${
                         stmt.year === selectedYear ? 'bg-primary/5 border-primary/30' : 'bg-muted/30'
                       }`}
                     >
-                      <div className="flex items-center gap-3">
+                      <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                         <FileText className="h-4 w-4 text-muted-foreground" />
                         <span className="font-medium">{stmt.year}</span>
                         <Badge variant="outline" className={statusConfig[stmt.status].color}>
                           {statusConfig[stmt.status].label}
                         </Badge>
                       </div>
-                      <div className="flex items-center gap-4">
-                        <span className={`font-medium ${stmt.result >= 0 ? 'text-destructive' : 'text-green-600'}`}>
-                          {stmt.result >= 0 ? '+' : '-'}{Math.abs(stmt.result).toFixed(2)} €
+                      <div className="flex items-center gap-2 sm:gap-4">
+                        <span className={`whitespace-nowrap font-medium ${stmt.result >= 0 ? 'text-destructive' : 'text-green-600'}`}>
+                          {stmt.result >= 0 ? 'Nachzahlung ' : 'Guthaben '}{eur(Math.abs(stmt.result))}
                         </span>
                         <Button 
                           variant="ghost" 

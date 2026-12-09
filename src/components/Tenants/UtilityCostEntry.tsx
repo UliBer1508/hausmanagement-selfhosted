@@ -34,7 +34,8 @@ const UtilityCostEntry = ({ houseId }: UtilityCostEntryProps) => {
   const { data: houses } = useHouses({ rental_type: 'long_term' });
   const [pickedHouseId, setSelectedHouseId] = useState<string | null>(houseId ?? null);
   const selectedHouseId = houseId ?? pickedHouseId;
-  const [selectedYear, setSelectedYear] = useState(currentYear);
+  // Standard: Vorjahr — abgerechnet wird das abgeschlossene Jahr (09.12.2026).
+  const [selectedYear, setSelectedYear] = useState(currentYear - 1);
 
   const { data: settings } = useUtilitySettings(selectedHouseId);
   const { data: costs, isLoading: costsLoading } = useUtilityCosts(selectedHouseId, selectedYear);
@@ -306,12 +307,12 @@ const UtilityCostEntry = ({ houseId }: UtilityCostEntryProps) => {
           {/* Kostentabelle */}
           <Card>
             <CardHeader className="pb-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <CardTitle className="flex items-center gap-2 text-lg">
                   <Calculator className="h-5 w-5" />
                   Kosten {selectedYear}
                 </CardTitle>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <Button 
                     variant="outline" 
                     size="sm"
@@ -342,9 +343,9 @@ const UtilityCostEntry = ({ houseId }: UtilityCostEntryProps) => {
                       <TableRow>
                         <TableHead>Kostenart</TableHead>
                         <TableHead className="text-right">Gesamtkosten</TableHead>
-                        <TableHead className="text-center">Verteilung</TableHead>
-                        <TableHead className="text-right">Mieteranteil</TableHead>
-                        <TableHead className="w-24"></TableHead>
+                        <TableHead className="hidden text-center sm:table-cell">Verteilung</TableHead>
+                        <TableHead className="hidden text-right sm:table-cell">Mieteranteil</TableHead>
+                        <TableHead className="w-10 sm:w-24"></TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -362,12 +363,12 @@ const UtilityCostEntry = ({ houseId }: UtilityCostEntryProps) => {
                             <TableCell className="font-medium">
                               {cost.category?.name || 'Unbekannt'}
                             </TableCell>
-                            <TableCell className="text-right">
-                              <div className="flex items-center justify-end gap-2">
+                            <TableCell className="px-1 text-right sm:px-4">
+                              <div className="flex items-center justify-end gap-1 sm:gap-2">
                                 <Input
                                   type="number"
                                   step="0.01"
-                                  className="w-28 text-right"
+                                  className="w-20 px-2 text-right sm:w-28 sm:px-3"
                                   value={editingCosts[cost.category_id] || ''}
                                   onChange={(e) => autoSaveCost(cost.category_id, e.target.value)}
                                 />
@@ -377,17 +378,17 @@ const UtilityCostEntry = ({ houseId }: UtilityCostEntryProps) => {
                                 )}
                               </div>
                             </TableCell>
-                            <TableCell className="text-center text-sm text-muted-foreground">
+                            <TableCell className="hidden text-center text-sm text-muted-foreground sm:table-cell">
                               {percentage.toFixed(1)}% {distributionKeyLabels[key]?.split(' ')[0]}
                             </TableCell>
-                            <TableCell className="text-right font-medium">
+                            <TableCell className="hidden text-right font-medium sm:table-cell">
                               {share.toFixed(2)} €
                             </TableCell>
-                            <TableCell>
+                            <TableCell className="px-0 sm:px-4">
                               <Button
                                 size="sm"
                                 variant="ghost"
-                                className="text-destructive"
+                                className="px-2 text-destructive"
                                 onClick={() => handleDeleteCost(cost.id)}
                                 disabled={deleteCost.isPending}
                               >
@@ -415,12 +416,12 @@ const UtilityCostEntry = ({ houseId }: UtilityCostEntryProps) => {
                               <TableCell className="font-medium text-muted-foreground">
                                 {category.name}
                               </TableCell>
-                              <TableCell className="text-right">
-                                <div className="flex items-center justify-end gap-2">
+                              <TableCell className="px-1 text-right sm:px-4">
+                                <div className="flex items-center justify-end gap-1 sm:gap-2">
                                   <Input
                                     type="number"
                                     step="0.01"
-                                    className="w-28 text-right"
+                                    className="w-20 px-2 text-right sm:w-28 sm:px-3"
                                     placeholder="0,00"
                                     value={editingCosts[category.id] || ''}
                                     onChange={(e) => autoSaveCost(category.id, e.target.value)}
@@ -431,10 +432,10 @@ const UtilityCostEntry = ({ houseId }: UtilityCostEntryProps) => {
                                   )}
                                 </div>
                               </TableCell>
-                              <TableCell className="text-center text-sm text-muted-foreground">
+                              <TableCell className="hidden text-center text-sm text-muted-foreground sm:table-cell">
                                 {percentage.toFixed(1)}% {distributionKeyLabels[key]?.split(' ')[0]}
                               </TableCell>
-                              <TableCell className="text-right font-medium text-muted-foreground">
+                              <TableCell className="hidden text-right font-medium text-muted-foreground sm:table-cell">
                                 {share.toFixed(2)} €
                               </TableCell>
                               <TableCell></TableCell>
@@ -446,8 +447,8 @@ const UtilityCostEntry = ({ houseId }: UtilityCostEntryProps) => {
                       <TableRow className="bg-muted/50 font-semibold">
                         <TableCell>GESAMT</TableCell>
                         <TableCell className="text-right">{totalCosts.toFixed(2)} €</TableCell>
-                        <TableCell></TableCell>
-                        <TableCell className="text-right">{totalTenantShare.toFixed(2)} €</TableCell>
+                        <TableCell className="hidden sm:table-cell"></TableCell>
+                        <TableCell className="hidden text-right sm:table-cell">{totalTenantShare.toFixed(2)} €</TableCell>
                         <TableCell></TableCell>
                       </TableRow>
                     </TableBody>
@@ -473,11 +474,11 @@ const UtilityCostEntry = ({ houseId }: UtilityCostEntryProps) => {
                   )}
 
                   {/* Neue Kostenart hinzufügen */}
-                  <div className="flex gap-2 mt-4 pt-4 border-t">
+                  <div className="flex flex-wrap gap-2 mt-4 pt-4 border-t">
                     {availableCategories.length > 0 ? (
                       <>
                         <Select value={newCategoryId} onValueChange={setNewCategoryId}>
-                          <SelectTrigger className="flex-1">
+                          <SelectTrigger className="min-w-[180px] flex-1">
                             <SelectValue placeholder="Kostenart hinzufügen..." />
                           </SelectTrigger>
                           <SelectContent>
