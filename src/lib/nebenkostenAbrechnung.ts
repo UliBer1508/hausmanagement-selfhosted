@@ -66,6 +66,8 @@ export interface HeizkostenTeil {
   menge_m3: number | null;
   /** Mindestens ein Zähler geschätzt (Kennzeichen „T"). */
   geschaetzt?: boolean;
+  /** CO2-Kostenanteil Vermieter in diesem Teil (Kaltwasser: 0). */
+  co2_vermieter?: number;
 }
 
 export interface HeizkostenAufteilung {
@@ -207,6 +209,9 @@ export function leseHeizkostenAufteilung(zeilen: string[]): HeizkostenAufteilung
   const leer = (): HeizkostenTeil => ({ grundkosten: 0, verbrauchskosten: 0, menge_m3: null });
   const a: HeizkostenAufteilung = { heizung: leer(), warmwasser: leer(), kaltwasser: leer() };
   let gruppe: keyof HeizkostenAufteilung = 'heizung';
+  // Nach jeder 30-%/70-%-Zeile folgt „… CO2-Kostenanteil Vermieter X Euro" für genau diesen Teil.
+  let co2Fuer: keyof HeizkostenAufteilung | null = null;
+  const CO2 = new RegExp(String.raw`CO2-Kostenanteil Vermieter\s+(${BETRAG})\s*Euro`);
   const gesamtZeile = zeilen.find((z) => /^Ihre Gesamtkosten/.test(z));
   const gesamt = gesamtZeile?.match(new RegExp(BETRAG));
 
@@ -226,8 +231,15 @@ export function leseHeizkostenAufteilung(zeilen: string[]): HeizkostenAufteilung
       gruppe = /Warmwasser/.test(z) ? 'warmwasser' : 'heizung';
       continue;
     }
+    const c = z.match(CO2);
+    if (c && co2Fuer) {
+      a[co2Fuer].co2_vermieter = (a[co2Fuer].co2_vermieter ?? 0) + zahl(c[1]);
+      co2Fuer = null;
+      continue;
+    }
     const prozent = z.match(/^(\d+)%\s+(Grundkosten|Verbrauchskosten)/);
     if (!prozent) continue;
+    co2Fuer = gruppe;
     const m = z.match(IHR_TEIL);
     if (!m) continue;
     const t = a[gruppe];
@@ -239,7 +251,10 @@ export function leseHeizkostenAufteilung(zeilen: string[]): HeizkostenAufteilung
   }
 
   const r2 = (x: number) => Math.round(x * 100) / 100;
-  for (const t of Object.values(a)) { t.grundkosten = r2(t.grundkosten); t.verbrauchskosten = r2(t.verbrauchskosten); }
+  for (const t of Object.values(a)) {
+    t.grundkosten = r2(t.grundkosten); t.verbrauchskosten = r2(t.verbrauchskosten);
+    if (t.co2_vermieter != null) t.co2_vermieter = r2(t.co2_vermieter);
+  }
   const summe = r2(Object.values(a).reduce((s, t) => s + t.grundkosten + t.verbrauchskosten, 0));
   if (!gesamt || Math.abs(summe - zahl(gesamt[0])) >= 0.01) return null;
   return a;
@@ -294,6 +309,9 @@ const STICHWORTE: Array<[RegExp, string[]]> = [
   [/grundsteuer/i, ['Grundsteuer']],
   [/sons(ti|it)ge/i, ['Sonstige Betriebskosten']],
   [/treppenhaus|geb(ä|a)udereinigung/i, ['Gebäudereinigung']],
+  [/warmwasser|heißwasser|heisswasser/i, ['Warmwasser']],
+  [/kaltwasser|abwasser|frischwasser/i, ['Wasserversorgung']],
+  [/^heizung$/i, ['Heizkosten']],
   [/wasser/i, ['Wasserversorgung']],
 ];
 
@@ -353,6 +371,8 @@ export interface Zeile {
   betrag: number;
   kategorie_id: string | null;
   uebernehmen: boolean;
+  /** Zusatztext für die Notiz in utility_costs (Verbrauch, CO2-Abzug). */
+  notiz?: string;
 }
 
 /** Baut die Vorschlagsliste für die Oberfläche (Positionen + Heizkosten). */
@@ -370,17 +390,54 @@ export function bildeZeilen(
       uebernehmen: p.anteil !== 0 && !!kategorie_id,
     };
   });
-  if (n.heizkosten != null) {
-    const abzug = co2Abziehen && n.co2_vermieter ? n.co2_vermieter : 0;
-    const kategorie_id = frueher['heizkosten'] ?? heizkostenKategorie(kategorien, vomHausGenutzt);
-    out.push({
-      key: 'heiz',
-      name: abzug ? 'Heiz- und Wasserkosten (abzgl. CO₂-Vermieteranteil)' : 'Heiz- und Wasserkosten',
-      betrag: Math.round((n.heizkosten - abzug) * 100) / 100,
-      kategorie_id,
-      uebernehmen: !!kategorie_id,
-    });
+  if (n.heizkosten == null) return out;
+
+  const eur = (x: number) => x.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const m3 = (x: number | null) => (x != null ? `${x.toLocaleString('de-DE', { maximumFractionDigits: 3 })} m³` : null);
+  const r2 = (x: number) => Math.round(x * 100) / 100;
+  const co2Gesamt = co2Abziehen && n.co2_vermieter ? n.co2_vermieter : 0;
+  const a = n.heizkosten_aufteilung;
+
+  /*
+   * Mit Aufschlüsselung: DREI Zeilen statt einer — Heizung, Warmwasser,
+   * Kaltwasser/Abwasser. Am 09.12.2026 vermisst: In der Abrechnung an den
+   * Mieter war Wasser sonst nicht zu sehen (steckte in „Heizkosten").
+   * Der CO2-Abzug wird je Teil so abgezogen, wie KALO ihn ausweist; ein
+   * Rundungsrest gegen den Gesamtbetrag geht auf die Heizung.
+   */
+  if (a) {
+    const co2 = (t: HeizkostenTeil) => (co2Gesamt ? t.co2_vermieter ?? 0 : 0);
+    const rest = co2Gesamt ? r2(co2Gesamt - co2(a.heizung) - co2(a.warmwasser) - co2(a.kaltwasser)) : 0;
+    const teile: Array<{ key: string; name: string; t: HeizkostenTeil; abzug: number; menge: string | null; fallback: string | null }> = [
+      { key: 'heiz', name: 'Heizung', t: a.heizung, abzug: r2(co2(a.heizung) + rest), menge: null,
+        fallback: heizkostenKategorie(kategorien, vomHausGenutzt) },
+      { key: 'ww', name: 'Warmwasser', t: a.warmwasser, abzug: co2(a.warmwasser), menge: m3(a.warmwasser.menge_m3), fallback: null },
+      { key: 'kw', name: 'Kaltwasser und Abwasser', t: a.kaltwasser, abzug: co2(a.kaltwasser), fallback: null,
+        menge: a.kaltwasser.menge_m3 != null
+          ? `${m3(a.kaltwasser.menge_m3)} gesamt inkl. Warmwasser${a.kaltwasser.geschaetzt ? ', teils geschätzt' : ''}` : null },
+    ];
+    for (const { key, name, t, abzug, menge, fallback } of teile) {
+      const kategorie_id = schlageKategorieVor(name, kategorien, vomHausGenutzt, frueher) ?? fallback;
+      const notiz = [
+        'aus Heizkostenabrechnung',
+        menge ? `Verbrauch ${menge}` : null,
+        t.grundkosten > 0 ? `Grund ${eur(t.grundkosten)} € + Verbrauch ${eur(t.verbrauchskosten)} €` : null,
+        abzug ? `abzgl. CO2-Vermieteranteil ${eur(abzug)} € (CO2KostAufG)` : null,
+      ].filter(Boolean).join(', ');
+      out.push({ key, name, betrag: r2(teilSumme(t) - abzug), kategorie_id, uebernehmen: !!kategorie_id, notiz });
+    }
+    return out;
   }
+
+  const kategorie_id = frueher['heizkosten'] ?? heizkostenKategorie(kategorien, vomHausGenutzt);
+  out.push({
+    key: 'heiz',
+    name: co2Gesamt ? 'Heiz- und Wasserkosten (abzgl. CO₂-Vermieteranteil)' : 'Heiz- und Wasserkosten',
+    betrag: r2(n.heizkosten - co2Gesamt),
+    kategorie_id,
+    uebernehmen: !!kategorie_id,
+    notiz: co2Gesamt ? `Heizkostenabrechnung ${eur(n.heizkosten)} € abzgl. CO2-Vermieteranteil ${eur(co2Gesamt)} € (CO2KostAufG)` : undefined,
+  });
   return out;
 }
 
@@ -389,17 +446,20 @@ export function bildeZeilen(
  * auf dieselbe Kostenart fallen; utility_costs hat je Haus/Kostenart/Jahr
  * genau eine Zeile (UNIQUE house_id, category_id, year).
  */
-export function jeKategorie(zeilen: Zeile[]): Array<{ kategorie_id: string; betrag: number; namen: string[] }> {
-  const m = new Map<string, { kategorie_id: string; betrag: number; namen: string[] }>();
+export function jeKategorie(zeilen: Zeile[]): Array<{ kategorie_id: string; betrag: number; namen: string[]; notizen: string[] }> {
+  const m = new Map<string, { kategorie_id: string; betrag: number; namen: string[]; notizen: string[] }>();
   for (const z of zeilen) {
     if (!z.uebernehmen || !z.kategorie_id) continue;
-    const e = m.get(z.kategorie_id) ?? { kategorie_id: z.kategorie_id, betrag: 0, namen: [] };
+    const e = m.get(z.kategorie_id) ?? { kategorie_id: z.kategorie_id, betrag: 0, namen: [], notizen: [] };
     e.betrag = Math.round((e.betrag + z.betrag) * 100) / 100;
     e.namen.push(z.name);
+    if (z.notiz) e.notizen.push(g(z.name, z.notiz));
     m.set(z.kategorie_id, e);
   }
   return [...m.values()];
 }
+
+const g = (name: string, notiz: string) => `${name}: ${notiz}`;
 
 /** Schlüssel für „früher so zugeordnet": Positionsname -> Kostenart. */
 export function frueherAusUebernahme(u: Uebernahme | null | undefined, ziel: Record<string, string> = {}) {
