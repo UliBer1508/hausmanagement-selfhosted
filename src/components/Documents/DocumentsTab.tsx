@@ -48,7 +48,7 @@ import KontoauszugPanel from '@/components/Documents/KontoauszugPanel';
 import { leseKontoauszug, KONTOAUSZUG_ENDUNGEN } from '@/lib/kontoauszug';
 import { kontoauszugSpeichern, kontoauszugText } from '@/hooks/useKontoauszug';
 import NebenkostenPanel from '@/components/Documents/NebenkostenPanel';
-import { leseNebenkostenAbrechnung } from '@/lib/nebenkostenAbrechnung';
+import { leseNebenkostenAbrechnung, ohneAbrechnungsdaten } from '@/lib/nebenkostenAbrechnung';
 import { nebenkostenSpeichern, nebenkostenText } from '@/hooks/useNebenkosten';
 import {
   bildeAbgleich,
@@ -2169,10 +2169,12 @@ export function AblageDialog({ types, onClose, preset }: {
             if (type?.pruefung === 'nebenkosten' && /\.pdf$/i.test(file!.name)) {
               try {
                 const gelesen = leseNebenkostenAbrechnung(await leseDateiText(file!));
-                if (!gelesen) throw new Error('keine Nebenkosten- bzw. Hausgeldabrechnung erkannt');
-                await nebenkostenSpeichern(documentId, gelesen);
+                // Ohne Kostenzeilen (Anschreiben o. ä.) trotzdem als gelesen
+                // vermerken — sonst steht es dauerhaft als „noch nicht gelesen" offen.
+                await nebenkostenSpeichern(documentId, gelesen ?? ohneAbrechnungsdaten());
                 qc.invalidateQueries({ queryKey: ['documents'] });
-                toast({ title: 'Nebenkostenabrechnung gelesen', description: nebenkostenText(gelesen) });
+                if (gelesen) toast({ title: 'Nebenkostenabrechnung gelesen', description: nebenkostenText(gelesen) });
+                else toast({ title: 'Keine Abrechnungsdaten', description: `${file!.name}: kein Abschnitt „Umlagefähige Ausgaben" und keine Heizkosten gefunden.` });
               } catch (e: any) {
                 const nHinweis = `Nebenkostenabrechnung nicht gelesen: ${e.message}`;
                 hinweis = hinweis ? `${hinweis} ${nHinweis}` : nHinweis;
