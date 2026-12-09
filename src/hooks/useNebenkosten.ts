@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import {
-  frueherAusUebernahme, jeKategorie, type GeleseneNebenkosten, type Zeile,
+  frueherAusUebernahme, jeKategorie, ohneAbrechnungsdaten, type GeleseneNebenkosten, type Zeile,
 } from '@/lib/nebenkostenAbrechnung';
+import { onedrive } from '@/hooks/useDocuments';
 
 /**
  * Nebenkostenabrechnung lesen und übernehmen (SQL 87, 09.12.2026).
@@ -65,6 +66,47 @@ export function useNebenkostenBelege(houseId: string | null) {
         .map((d) => ({ file_name: d.file_name, n: d.nebenkosten }));
     },
   });
+}
+
+/**
+ * Wohin die Abrechnung an den Mieter abgelegt wird (09.12.2026):
+ * Dokumenttyp mit Prüfung 'nebenkosten' und der OneDrive-Ordner, in dem die
+ * Nebenkosten-Unterlagen des Objekts schon liegen — bevorzugt der Ordner des
+ * Jahres, sonst „<Objektordner>/Nebenkostenabrechnung <Jahr>". Der Ordner
+ * wird bei Bedarf angelegt (onedrive-api resolvePath).
+ */
+export async function abrechnungsAblage(houseId: string, houseName: string, jahr: number) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Spalte pruefung fehlt in types.ts
+  const { data: typen, error: tErr } = await (supabase as any)
+    .from('document_types')
+    .select('id, created_at')
+    .eq('pruefung', 'nebenkosten')
+    .eq('is_active', true)
+    .order('created_at', { ascending: true })
+    .limit(1);
+  if (tErr) throw tErr;
+  const typeId = (typen as Array<{ id: string }> | null)?.[0]?.id;
+  if (!typeId) throw new Error('Kein aktiver Dokumenttyp mit Prüfung „Nebenkostenabrechnung" vorhanden.');
+
+  const { data: docs, error: dErr } = await supabase
+    .from('documents')
+    .select('onedrive_path, document_type_id, created_at')
+    .eq('house_id', houseId)
+    .not('onedrive_path', 'is', null)
+    .order('created_at', { ascending: false })
+    .limit(200);
+  if (dErr) throw dErr;
+  const pfade = ((docs ?? []) as Array<{ onedrive_path: string | null; document_type_id: string | null }>);
+  const imJahr = pfade.find((d) => d.document_type_id === typeId && (d.onedrive_path ?? '').includes(String(jahr)));
+  const objektOrdner = pfade[0]?.onedrive_path?.split('/')[0] || houseName.trim();
+  const path = imJahr?.onedrive_path ?? `${objektOrdner}/Nebenkostenabrechnung ${jahr}`;
+  const { id: folderId } = await onedrive<{ id: string }>('resolvePath', { path });
+  return { typeId, folderId, path };
+}
+
+/** Markiert ein abgelegtes Dokument als „Abrechnung an Mieter" (kein WEG-Beleg). */
+export async function alsMieterabrechnungMarkieren(documentId: string, jahr: number) {
+  await nebenkostenSpeichern(documentId, { ...ohneAbrechnungsdaten(), art: 'mieterabrechnung', jahr });
 }
 
 export interface NebenkostenHaus { id: string; name: string; rental_type: string | null; }

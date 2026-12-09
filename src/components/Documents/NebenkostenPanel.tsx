@@ -119,6 +119,15 @@ export default function NebenkostenPanel({ documentId, fileName, houseId, nebenk
     );
   }
 
+  if (n.art === 'mieterabrechnung') {
+    return (
+      <p className="text-sm text-muted-foreground">
+        Das ist die Nebenkostenabrechnung {n.jahr} an den Mieter, abgelegt aus dem Tab
+        „Nebenkosten → Abrechnung". Es gibt nichts zu übernehmen.
+      </p>
+    );
+  }
+
   if (n.art === 'unbekannt') {
     return (
       <div className="space-y-2">

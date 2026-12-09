@@ -16,6 +16,10 @@ interface ProfileSettings {
   company_name?: string;
 }
 
+/** Dateiname ohne Leer-/Unterstrich-Reste (Hausname „Wohnung Winthirstrasse " endet mit Leerzeichen). */
+export const utilityStatementFileName = (houseName: string, year: number) =>
+  `Nebenkostenabrechnung_${houseName.trim().replace(/\s+/g, '_')}_${year}.pdf`;
+
 export const generateUtilityStatementPdf = (
   statement: UtilityStatement,
   house: House,
@@ -23,6 +27,32 @@ export const generateUtilityStatementPdf = (
   settings: UtilitySettings | null,
   profileSettings?: ProfileSettings | null
 ) => {
+  buildUtilityStatementPdf(statement, house, tenantInfo, settings, profileSettings)
+    .save(utilityStatementFileName(house.name, statement.year));
+};
+
+/**
+ * Dasselbe PDF als Datei — zum Ablegen in OneDrive (09.12.2026). Anlass: In
+ * der installierten App öffnet `doc.save` nur die Vorschau, Speichern ging nicht.
+ */
+export const utilityStatementPdfFile = (
+  statement: UtilityStatement,
+  house: House,
+  tenantInfo: TenantInfo | null,
+  settings: UtilitySettings | null,
+  profileSettings?: ProfileSettings | null,
+): File => {
+  const blob = buildUtilityStatementPdf(statement, house, tenantInfo, settings, profileSettings).output('blob');
+  return new File([blob], utilityStatementFileName(house.name, statement.year), { type: 'application/pdf' });
+};
+
+const buildUtilityStatementPdf = (
+  statement: UtilityStatement,
+  house: House,
+  tenantInfo: TenantInfo | null,
+  settings: UtilitySettings | null,
+  profileSettings?: ProfileSettings | null
+): jsPDF => {
   const doc = new jsPDF();
   
   // Header - Vermieter
@@ -157,7 +187,5 @@ export const generateUtilityStatementPdf = (
     );
   }
   
-  // PDF speichern
-  const fileName = `Nebenkostenabrechnung_${house.name.replace(/\s+/g, '_')}_${statement.year}.pdf`;
-  doc.save(fileName);
+  return doc;
 };

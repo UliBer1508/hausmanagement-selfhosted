@@ -38,7 +38,7 @@ export interface KontoauszugInfo {
 
 /** Nebenkostenabrechnung (SQL 87): was gelesen und ob uebernommen. */
 export interface NebenkostenInfo {
-  art: 'abrechnung' | 'wirtschaftsplan' | 'unbekannt';
+  art: 'abrechnung' | 'wirtschaftsplan' | 'unbekannt' | 'mieterabrechnung';
   jahr: number | null;
   /** Datum der Uebernahme in utility_costs, null = noch nicht. */
   uebernommen_am: string | null;
@@ -118,6 +118,9 @@ export function dokumentStatus(e: StatusEingabe): DokStatus | null {
   if (e.pruefung === 'nebenkosten') {
     const n = e.nebenkosten;
     if (!n) return { zustand: 'pruefen', text: 'noch nicht gelesen', offen: true };
+    if (n.art === 'mieterabrechnung') {
+      return { zustand: 'erfasst', text: `Abrechnung an Mieter${n.jahr ? ` ${n.jahr}` : ''}`, offen: false };
+    }
     if (n.art === 'unbekannt') {
       return { zustand: 'erfasst', text: 'gelesen · keine Abrechnungsdaten', offen: false };
     }

@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Separator } from '@/components/ui/separator';
-import { Building2, FileText, Calculator, CheckCircle, Clock, Send, Euro, Download, ClipboardCheck } from 'lucide-react';
+import { Building2, FileText, Calculator, CheckCircle, Clock, Send, Euro, Download, ClipboardCheck, FolderUp, Loader2 } from 'lucide-react';
 import { useHouses } from '@/hooks/useHouses';
 import { useTenantPayments } from '@/hooks/useTenantPayments';
 import {
@@ -24,9 +24,11 @@ import {
 import { format } from 'date-fns';
 import { de } from 'date-fns/locale';
 import { TenantInfo } from '@/types';
-import { generateUtilityStatementPdf } from '@/lib/utilityStatementPdf';
+import { generateUtilityStatementPdf, utilityStatementPdfFile } from '@/lib/utilityStatementPdf';
+import { useUploadDocument } from '@/hooks/useDocuments';
+import { useToast } from '@/hooks/use-toast';
 import { useProfileSettings } from '@/hooks/useSystemSettings';
-import { useNebenkostenBelege } from '@/hooks/useNebenkosten';
+import { abrechnungsAblage, alsMieterabrechnungMarkieren, useNebenkostenBelege } from '@/hooks/useNebenkosten';
 import { erstellePruefung, pruefungAlsText, type PruefPunkt } from '@/lib/nebenkostenPruefung';
 import { heuteIso } from '@/lib/documentStatus';
 
@@ -67,6 +69,9 @@ const UtilityStatementGenerator = ({ houseId }: UtilityStatementGeneratorProps) 
   const generateStatement = useGenerateStatement();
   const updateStatus = useUpdateStatementStatus();
   const { data: profileSettings } = useProfileSettings();
+  const upload = useUploadDocument();
+  const { toast } = useToast();
+  const [legtAb, setLegtAb] = useState(false);
 
   const selectedHouse = houses?.find(h => h.id === selectedHouseId);
   const tenantInfo = selectedHouse?.tenant_info as TenantInfo | null;
@@ -138,6 +143,39 @@ const UtilityStatementGenerator = ({ houseId }: UtilityStatementGeneratorProps) 
       prepayments: parseFloat(manualPrepayments) || 0,
       kommentar: pruefung ? pruefungAlsText(pruefung, heuteIso()) : null,
     });
+  };
+
+  /*
+   * PDF in OneDrive ablegen und als Dokument verknüpfen (09.12.2026).
+   * Anlass: In der installierten App öffnet „Als PDF exportieren" nur die
+   * Vorschau — speichern ging nicht. Typ „Nebenkostenabrechnung", Ordner der
+   * Nebenkosten-Unterlagen des Objekts, Zuordnung Haus + Mieter.
+   */
+  const handleAblegen = async () => {
+    if (!existingStatement || !selectedHouse) return;
+    setLegtAb(true);
+    try {
+      const file = utilityStatementPdfFile(existingStatement, selectedHouse, tenantInfo, settings, profileSettings);
+      const ziel = await abrechnungsAblage(selectedHouse.id, selectedHouse.name, existingStatement.year);
+      const ergebnis = existingStatement.result < 0
+        ? `Guthaben Mieter ${Math.abs(existingStatement.result).toFixed(2).replace('.', ',')} €`
+        : `Nachzahlung Mieter ${existingStatement.result.toFixed(2).replace('.', ',')} €`;
+      const documentId = await upload.mutateAsync({
+        file,
+        folderId: ziel.folderId,
+        typeId: ziel.typeId,
+        houseId: selectedHouse.id,
+        zusatz: tenantInfo?.tenant_name ? [{ art: 'mieter', id: selectedHouse.id }] : [],
+        note: `Nebenkostenabrechnung ${existingStatement.year} an ${tenantInfo?.tenant_name ?? 'Mieter'} · ${ergebnis}`,
+      });
+      await alsMieterabrechnungMarkieren(documentId, existingStatement.year);
+      toast({ title: 'Abrechnung abgelegt', description: `${file.name} → OneDrive ${ziel.path}` });
+    } catch (e) {
+      console.error('[Nebenkosten] Ablegen', e);
+      toast({ title: 'Nicht abgelegt', description: (e as Error).message, variant: 'destructive' });
+    } finally {
+      setLegtAb(false);
+    }
   };
 
   const handleStatusChange = (status: 'draft' | 'final' | 'sent') => {
@@ -405,6 +443,12 @@ const UtilityStatementGenerator = ({ houseId }: UtilityStatementGeneratorProps) 
                       >
                         <Download className="h-4 w-4 mr-2" />
                         Als PDF exportieren
+                      </Button>
+                    )}
+                    {existingStatement.status !== 'draft' && (
+                      <Button variant="outline" onClick={handleAblegen} disabled={legtAb}>
+                        {legtAb ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <FolderUp className="h-4 w-4 mr-2" />}
+                        In Dokumente ablegen
                       </Button>
                     )}
                   </>

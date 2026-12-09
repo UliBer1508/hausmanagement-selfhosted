@@ -44,7 +44,8 @@
  * der Winthirstraße mitvermietet; seine 153,76 € fehlten zuerst.
  */
 
-export type NebenkostenArt = 'abrechnung' | 'wirtschaftsplan' | 'unbekannt';
+/** 'mieterabrechnung' = eigene Abrechnung an den Mieter, aus der App abgelegt (09.12.2026). */
+export type NebenkostenArt = 'abrechnung' | 'wirtschaftsplan' | 'unbekannt' | 'mieterabrechnung';
 
 export interface NebenkostenPosition {
   /** Bezeichnung wie in der Abrechnung, z. B. „Müllentsorgung". */
