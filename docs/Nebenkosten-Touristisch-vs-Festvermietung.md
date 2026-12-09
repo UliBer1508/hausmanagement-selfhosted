@@ -99,6 +99,42 @@ Standard ist. Jetzt:
 
 ---
 
+## 5b. WEG-Abrechnung als Dokument einlesen (SQL 87, 09.12.2026)
+
+Anlass: Am 09.12.2026 standen für die Winthirstraße 2025 drei Werte aus dem
+**Wirtschaftsplan** (Schätzung) statt aus der **Jahresabrechnung** (Ist) im
+System, „Wartung RWA" stand auf 0,00. Für die Nebenkosten des Mieters zählen
+nur die tatsächlichen Kosten der Jahresabrechnung.
+
+Ablauf:
+1. Dokumenttyp „Nebenkostenabrechnung" (Prüfung `nebenkosten`) — PDF der
+   Hausverwaltung vom PC ablegen, Zuordnung Haus/Wohnung oder Mieter.
+2. Das PDF wird beim Ablegen gelesen (`lib/nebenkostenAbrechnung.ts`),
+   Ergebnis in `documents.nebenkosten`. Es wird noch nichts geändert.
+3. Status-Chip „gelesen · nicht übernommen" anklicken → `NebenkostenPanel`:
+   je Position Betrag (Spalte „Ihr Anteil"), vorgeschlagene Kostenart und der
+   Wert, der für das Jahr schon im System steht (abweichend = orange).
+4. „In Nebenkosten übernehmen" schreibt je Kostenart eine Zeile in
+   `utility_costs` (bestehende werden überschrieben, Verteilerschlüssel bleibt).
+
+Regeln:
+- **Heizkosten** = „Ihre Gesamtkosten" der KALO-Abrechnung (enthält Heizung,
+  Warmwasser und Kaltwasser/Abwasser). Die Aufteilung mit Verbrauch in m³ steht
+  im Panel und in der Notiz der Heizkosten-Zeile.
+- **CO₂-Vermieteranteil** (CO2KostAufG) wird standardmäßig von den Heizkosten
+  abgezogen (abwählbar).
+- **Wirtschaftsplan** wird erkannt und nicht übernommen.
+- **Grundsteuer** steht nicht in der WEG-Abrechnung — das Panel erinnert, wenn
+  sie im Vorjahr erfasst war und im Abrechnungsjahr fehlt.
+- **Kabel** ist seit 01.07.2024 nicht mehr umlagefähig und steht bei der
+  Hausverwaltung unter „nicht umlagefähig" — wird nicht gelesen.
+- Positionen mit 0,00 (z. B. Wartung Parkautomat) sind vorab abgewählt.
+- Nicht gelesen: das Blatt eines TG-Stellplatzes (Bruchteilseigentum).
+- Belegt nur am Layout der Haus-Treu-Süd GmbH (Winthirstraße). Andere
+  Hausverwaltungen: erst mit einem echten Beispiel erweitern.
+
+---
+
 ## 6. Offene Punkte (nicht in diesem Schritt erledigt)
 
 1. **Vorauszahlung steht an drei Stellen:** `utility_settings.monthly_prepayment`,

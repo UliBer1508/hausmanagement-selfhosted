@@ -1253,6 +1253,31 @@ Gespeichert wird nur über das Formular (`useBookings`). Ältere Unterlagen ohne
 `ausgelesen`: PDF vom PC wählen, wird lokal gelesen. Ohne Nummerntreffer gleicht
 `buchungenZuordnen` über Gastname + Anreisetag ab → „vermutlich erfasst".
 
+**Nebenkostenabrechnung lesen (NEU 09.12.2026, SQL 87):** Prüfart `nebenkosten`.
+- `lib/nebenkostenAbrechnung.ts` — reine Logik: `leseNebenkostenAbrechnung` (WEG-Jahresabrechnung:
+  umlagefähige Positionen, Spalte „Ihr Anteil"; Heizkosten = „Ihre Gesamtkosten" der beigefügten
+  KALO-Abrechnung; CO₂-Vermieteranteil; Hausgeld-Ergebnis; Art `abrechnung`/`wirtschaftsplan`),
+  `leseHeizkostenAufteilung` (Heizung / Warmwasser / Kaltwasser mit m³, nur wenn die Summe passt),
+  `schlageKategorieVor` (frühere Übernahme des Hauses → Stichwort → zuletzt vom Haus genutzte
+  Kostenart bei doppelten Namen), `bildeZeilen`, `jeKategorie`. Tests: `test/nebenkostenAbrechnung.test.ts`
+  (Auszug der echten Abrechnung 2025 Haus-Treu-Süd).
+- `hooks/useNebenkosten.ts` — `nebenkostenSpeichern` (nur `documents.nebenkosten`),
+  `useNebenkostenKontext` (utility_costs des Hauses + frühere Übernahmen),
+  `useNebenkostenUebernehmen` (upsert `utility_costs` je Kostenart, Verteilerschlüssel bleibt,
+  Notiz mit Quelle/CO₂/Wasseraufteilung; Protokoll in `documents.nebenkosten.uebernahme`).
+- `components/Documents/NebenkostenPanel.tsx` — im `StatusDialog` (DocumentsTab); zeigt je Position
+  Kostenart und „im System", Heiz-/Wasserkosten aufgeschlüsselt, Summenkontrolle, Grundsteuer-Hinweis.
+- Beim Ablegen vom PC wird das PDF gelesen (`AblageDialog` → `submit`), geschrieben wird in
+  `utility_costs` erst nach Klick im Status-Fenster. Status in `lib/documentStatus.ts`.
+- Nicht gelesen: Blatt des TG-Stellplatzes (Überschriften als Einzelglyphen gesetzt).
+
+**Zuordnungsart „Mieter" (NEU 09.12.2026, SQL 87):** `LinkTarget` `mieter`, `entity_id` = `house_id`
+(Mieter steht in `houses.tenant_info`, keine eigene Tabelle). Wie `verfahren`: als 1. Zuordnung wird das
+Haus Hauptbezug/Ablageort, der Mieter kommt in `document_links`. Stellen: `LinkTarget`, `useEntities`,
+`objektNamen` (useDocuments); `LINK_TARGETS`, `objektEintraege`, `submit` (DocumentsTab); `ART_LABEL`
+(DocumentSettings); CHECK `document_links`. Die Zuordnung „Haus" heißt in der Oberfläche jetzt
+„Haus/Wohnung" (Schlüssel bleibt `haus`). **Noch nicht in Max** (`chat-assistant`).
+
 **Wäscherechnung-Abgleich (NEU 03.10.2026, SQL 64):**
 - `lib/rechnungsAbgleich.ts` — reine Logik: `bildeAbgleich`, `planeAngleichung`, `offeneEntscheidungen`, `setzeEntscheidungenUm`. Tests: `test/rechnungsAbgleich.test.ts` (RG-122-Fall).
 - `components/Documents/WaescheAbgleichPanel.tsx` — Entscheidung je Abweichung (angleichen / akzeptieren + Grund).
