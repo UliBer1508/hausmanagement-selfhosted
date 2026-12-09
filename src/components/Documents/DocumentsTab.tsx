@@ -12,6 +12,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
+import { cn } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -23,7 +24,7 @@ import DocumentSettings from '@/components/Documents/DocumentSettings';
 import {
   onedrive, bezugLabel, useOneDriveStatus, useDocumentTypes, useDocuments,
   useUploadDocument, useLinkExisting, useRemoveDocument, useEntities,
-  useLocations, useSaveLocation, useVendors, useUpdateDocumentNote, useBookingPortals,
+  useLocations, useSaveLocation, useVendors, useUpdateDocumentNote, useUpdateDocumentType, useBookingPortals,
   useSetDocumentPaid, useSaveDocumentDetails, useSaveAusgelesen,
   type DocumentType, type LinkTarget, type OneDriveFolder, type OneDriveFile,
   type EntityOption, type DocumentRow, type Zahlart,
@@ -117,6 +118,8 @@ export default function DocumentsTab() {
   const [dialog, setDialog] = useState<'upload' | 'settings' | null>(null);
   // Dokument, dessen Notiz gerade angesehen/geaendert wird.
   const [noteDocId, setNoteDocId] = useState<string | null>(null);
+  // Dokument, dessen Typ gerade geaendert wird (09.12.2026).
+  const [typDocId, setTypDocId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [fObjekt, setFObjekt] = useState<string[]>([]);
   const [fType, setFType] = useState<string[]>([]);
@@ -465,6 +468,7 @@ export default function DocumentsTab() {
                           onStatus={() => setStatusDocId(d.id)}
                           onPaid={() => markPaid(d)}
                           onNote={() => setNoteDocId(d.id)}
+                          onTyp={() => setTypDocId(d.id)}
                           onRemove={() =>
                             removeDoc.mutate({ id: d.id, itemId: d.onedrive_item_id }, {
                               onSuccess: () => toast({ title: 'Verknüpfung entfernt', description: 'Die Datei bleibt in OneDrive.' }),
@@ -489,6 +493,7 @@ export default function DocumentsTab() {
           onStatus={(d: DocumentRow) => setStatusDocId(d.id)}
           onPaid={(d: DocumentRow) => markPaid(d)}
           onNote={(d: any) => setNoteDocId(d.id)}
+          onTyp={(d: any) => setTypDocId(d.id)}
           onRemove={(d: any) =>
             removeDoc.mutate({ id: d.id, itemId: d.onedrive_item_id }, {
               onSuccess: () => toast({ title: 'Verknüpfung entfernt', description: 'Die Datei bleibt in OneDrive.' }),
@@ -500,6 +505,10 @@ export default function DocumentsTab() {
       )}
       {dialog === 'settings' && <DocumentSettings onClose={() => setDialog(null)} />}
       {noteDoc && <NotizDialog d={noteDoc} onClose={() => setNoteDocId(null)} />}
+      {typDocId && docs.find((x) => x.id === typDocId) && (
+        <TypDialog d={docs.find((x) => x.id === typDocId)!} types={types.filter((t) => t.is_active)}
+          onClose={() => setTypDocId(null)} />
+      )}
       {statusDoc && (
         <StatusDialog d={statusDoc} status={statusVon.get(statusDoc.id) ?? null}
           onClose={() => setStatusDocId(null)}
@@ -522,7 +531,7 @@ export default function DocumentsTab() {
   );
 }
 
-function Row({ d, onRemove, onNote, hidePath, status, onStatus, onPaid }: any) {
+function Row({ d, onRemove, onNote, onTyp, hidePath, status, onStatus, onPaid }: any) {
   const isImg = (d.mime_type ?? '').startsWith('image/');
   const color = COLORS[d.document_types?.color ?? 'slate'] ?? COLORS.slate;
   const hatNotiz = !!(d.note && d.note.trim());
@@ -539,7 +548,12 @@ function Row({ d, onRemove, onNote, hidePath, status, onStatus, onPaid }: any) {
       </div>
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-1.5">
-          <Badge variant="secondary" className={color}>{d.document_types?.name ?? 'ohne Typ'}</Badge>
+          {/* Klick auf den Typ: Typ aendern (09.12.2026) */}
+          <button type="button" onClick={onTyp} title="Dokumenttyp ändern" disabled={!onTyp}>
+            <Badge variant="secondary" className={cn(color, onTyp && 'cursor-pointer hover:opacity-80')}>
+              {d.document_types?.name ?? 'ohne Typ'}
+            </Badge>
+          </button>
           {/* Status (SQL 62): Klick oeffnet Zahlungs-/Buchungsangaben */}
           {status && (
             <button onClick={onStatus} title="Status ansehen oder ändern"
@@ -598,6 +612,45 @@ function Row({ d, onRemove, onNote, hidePath, status, onStatus, onPaid }: any) {
  * braucht es keinen eigenen Loeschen-Knopf: Text markieren, entfernen,
  * speichern. Der Hinweis darunter sagt das ausdruecklich, sonst raet man.
  */
+function TypDialog({ d, types, onClose }: { d: DocumentRow; types: DocumentType[]; onClose: () => void }) {
+  const { toast } = useToast();
+  const aendern = useUpdateDocumentType();
+  const [typeId, setTypeId] = useState(d.document_type_id ?? '');
+
+  const sichern = () => aendern.mutate({ id: d.id, typeId }, {
+    onSuccess: () => {
+      toast({ title: 'Typ geändert', description: `${d.file_name} → ${types.find((t) => t.id === typeId)?.name ?? ''}` });
+      onClose();
+    },
+    onError: (e: Error) => toast({ title: 'Fehler', description: e.message, variant: 'destructive' }),
+  });
+
+  return (
+    <Dialog open onOpenChange={() => !aendern.isPending && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Dokumenttyp ändern</DialogTitle>
+          <DialogDescription className="truncate">{d.file_name}</DialogDescription>
+        </DialogHeader>
+        <Select value={typeId} onValueChange={setTypeId}>
+          <SelectTrigger><SelectValue placeholder="Typ wählen" /></SelectTrigger>
+          <SelectContent>
+            {types.map((t) => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <p className="text-xs text-muted-foreground">
+          Die Datei bleibt in ihrem OneDrive-Ordner ({d.onedrive_path || '—'}). Es ändern sich nur
+          der Typ und damit, was als „erledigt" gilt.
+        </p>
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" onClick={onClose} disabled={aendern.isPending}>Abbrechen</Button>
+          <Button onClick={sichern} disabled={aendern.isPending || !typeId || typeId === d.document_type_id}>Speichern</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function NotizDialog({ d, onClose }: { d: any; onClose: () => void }) {
   const { toast } = useToast();
   const speichern = useUpdateDocumentNote();
@@ -886,7 +939,7 @@ function StatusDialog({ d, status, onClose, onBuchungAnlegen }: {
 
 /* ------------------------------------------------------------ Ordneransicht */
 
-function FolderBrowser({ docs, onRemove, onNote, onStatus, onPaid, statusVon }: any) {
+function FolderBrowser({ docs, onRemove, onNote, onTyp, onStatus, onPaid, statusVon }: any) {
   const [stack, setStack] = useState<{ id: string; name: string }[]>([{ id: 'root', name: 'OneDrive' }]);
   const current = stack[stack.length - 1];
 
@@ -935,6 +988,7 @@ function FolderBrowser({ docs, onRemove, onNote, onStatus, onPaid, statusVon }: 
             onStatus={() => onStatus?.(linked)}
             onPaid={() => onPaid?.(linked)}
             onNote={() => onNote(linked)}
+            onTyp={() => onTyp?.(linked)}
             onRemove={() => onRemove(linked)} />
         ) : (
           <div key={f.id} className="flex items-center gap-2.5 border-t px-4 py-2.5">

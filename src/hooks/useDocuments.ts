@@ -743,6 +743,29 @@ const linkColumns = (l: DocumentLinks) => ({
  * meldete ein Update auch dann Erfolg, wenn RLS oder eine falsche Kennung
  * gar keine Zeile getroffen haben.
  */
+/**
+ * Dokumenttyp eines abgelegten Dokuments aendern (09.12.2026).
+ * Anlass: Beim Stapel-Upload behalten alle Dateien den Typ der ersten —
+ * ein Rundschreiben landete als „Nebenkostenabrechnung". Die Datei bleibt
+ * in ihrem OneDrive-Ordner; nur der Typ (und damit die Pruefung/der Status)
+ * aendert sich.
+ */
+export function useUpdateDocumentType() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, typeId }: { id: string; typeId: string }) => {
+      const { data, error } = await supabase
+        .from('documents')
+        .update({ document_type_id: typeId } as any)
+        .eq('id', id)
+        .select('id');
+      if (error) throw error;
+      if (!data || data.length === 0) throw new Error('Typ wurde nicht geändert (keine Zeile betroffen).');
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['documents'] }),
+  });
+}
+
 export function useUpdateDocumentNote() {
   const qc = useQueryClient();
   return useMutation({
