@@ -1269,7 +1269,18 @@ Gespeichert wird nur über das Formular (`useBookings`). Ältere Unterlagen ohne
   Kostenart und „im System", Heiz-/Wasserkosten aufgeschlüsselt, Summenkontrolle, Grundsteuer-Hinweis.
 - Beim Ablegen vom PC wird das PDF gelesen (`AblageDialog` → `submit`), geschrieben wird in
   `utility_costs` erst nach Klick im Status-Fenster. Status in `lib/documentStatus.ts`.
-- Nicht gelesen: Blatt des TG-Stellplatzes (Überschriften als Einzelglyphen gesetzt).
+- Stellplatz-Blatt (Bruchteilseigentum) wird seit 09.12.2026 mitgelesen (`leseStellplatz`): Start
+  „Bruchteilsanteil", Ende an der Summenzeile (Überschriften kommen als Steuerzeichen an). Eine Zeile
+  „Tiefgaragen-Stellplatz (Anteil 1/22)" → Kostenart „Stellplatz Tiefgarage" (SQL 88).
+- Heizkosten mit lesbarer Aufschlüsselung → drei Kostenarten (Heizkosten, Warmwasser, Wasserversorgung).
+
+**Prüfkommentar Nebenkostenabrechnung (NEU 09.12.2026, SQL 88):** `lib/nebenkostenPruefung.ts`
+(`erstellePruefung`, `pruefungAlsText`; Tests `test/nebenkostenPruefung.test.ts`) — Ergebnis
+(Guthaben/Nachzahlung), Abgleich mit der übernommenen WEG-Abrechnung (nicht übernommene Positionen,
+Stellplatz, CO₂, Wasser getrennt), Grundsteuer, Kabel, Vorjahresvergleich, Vorauszahlungen gegen
+bezahlte Monatsmieten, Mietbeginn/-ende im Jahr, Frist § 556 Abs. 3 BGB. Angezeigt in
+`Tenants/UtilityStatementGenerator.tsx` (live), gespeichert in `utility_statements.kommentar` beim
+Erstellen/Neu berechnen (`useGenerateStatement`). Belege: `useNebenkostenBelege` (useNebenkosten.ts).
 
 **Zuordnungsart „Mieter" (NEU 09.12.2026, SQL 87):** `LinkTarget` `mieter`, `entity_id` = `house_id`
 (Mieter steht in `houses.tenant_info`, keine eigene Tabelle). Wie `verfahren`: als 1. Zuordnung wird das

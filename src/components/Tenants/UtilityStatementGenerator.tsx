@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Separator } from '@/components/ui/separator';
-import { Building2, FileText, Calculator, CheckCircle, Clock, Send, Euro, Download } from 'lucide-react';
+import { Building2, FileText, Calculator, CheckCircle, Clock, Send, Euro, Download, ClipboardCheck } from 'lucide-react';
 import { useHouses } from '@/hooks/useHouses';
 import { useTenantPayments } from '@/hooks/useTenantPayments';
 import {
@@ -26,6 +26,16 @@ import { de } from 'date-fns/locale';
 import { TenantInfo } from '@/types';
 import { generateUtilityStatementPdf } from '@/lib/utilityStatementPdf';
 import { useProfileSettings } from '@/hooks/useSystemSettings';
+import { useNebenkostenBelege } from '@/hooks/useNebenkosten';
+import { erstellePruefung, pruefungAlsText, type PruefPunkt } from '@/lib/nebenkostenPruefung';
+import { heuteIso } from '@/lib/documentStatus';
+
+const STUFE_FARBE: Record<PruefPunkt['stufe'], string> = {
+  ok: 'text-emerald-700',
+  hinweis: 'text-sky-700',
+  warnung: 'text-amber-700 font-medium',
+};
+const STUFE_ZEICHEN: Record<PruefPunkt['stufe'], string> = { ok: '✓', hinweis: 'ℹ', warnung: '⚠' };
 
 const currentYear = new Date().getFullYear();
 
@@ -50,6 +60,8 @@ const UtilityStatementGenerator = ({ houseId }: UtilityStatementGeneratorProps) 
 
   const { data: settings } = useUtilitySettings(selectedHouseId);
   const { data: costs } = useUtilityCosts(selectedHouseId, selectedYear);
+  const { data: vorjahrCosts } = useUtilityCosts(selectedHouseId, selectedYear - 1);
+  const { data: belege } = useNebenkostenBelege(selectedHouseId);
   const { data: statements } = useUtilityStatements(selectedHouseId);
   const { data: payments } = useTenantPayments();
   const generateStatement = useGenerateStatement();
@@ -78,6 +90,43 @@ const UtilityStatementGenerator = ({ houseId }: UtilityStatementGeneratorProps) 
     }
   }, [selectedHouseId, settings, tenantInfo]);
 
+  /*
+   * Prüfkommentar (SQL 88): Zusammenfassung aller Prüfpunkte — Ergebnis,
+   * Abgleich mit der WEG-Abrechnung, Stellplatz, CO2, Wasser, Grundsteuer,
+   * Vorjahr, Vorauszahlungen, Frist. Live berechnet und beim Erstellen
+   * gespeichert. Anlass: der mitvermietete Stellplatz fehlte 2025 zuerst.
+   */
+  const pruefung = useMemo(() => {
+    if (!selectedHouseId || !settings || !costs?.length) return null;
+    const s = settings as UtilitySettings;
+    const anteil = costs.reduce((sum, c) => {
+      const key = c.distribution_key || c.category?.default_distribution_key || 'wohnflaeche';
+      return sum + calculateTenantShare(c.total_amount, key, s).share;
+    }, 0);
+    const gesamt = costs.reduce((sum, c) => sum + c.total_amount, 0);
+    const monatNK = s.monthly_prepayment ?? tenantInfo?.additional_costs ?? null;
+    const mieten = (payments ?? []).filter((pm) => pm.house_id === selectedHouseId
+      && (pm.payment_type ?? 'rent') === 'rent' && pm.status === 'paid'
+      && (pm.due_date ?? '').startsWith(String(selectedYear)));
+    const alsKosten = (liste?: typeof costs) => (liste ?? []).map((c) => ({
+      name: c.category?.name || 'Unbekannt', betrag: c.total_amount, notes: c.notes,
+    }));
+    return erstellePruefung({
+      jahr: selectedYear,
+      kosten: alsKosten(costs),
+      vorjahr: alsKosten(vorjahrCosts),
+      mieterAnteil: anteil,
+      anteilProzent: gesamt ? (anteil / gesamt) * 100 : 100,
+      vorauszahlungen: parseFloat(manualPrepayments) || 0,
+      vorauszahlungMonat: monatNK,
+      bezahlteMonate: payments ? new Set(mieten.map((pm) => pm.due_date.slice(0, 7))).size : null,
+      mietbeginn: tenantInfo?.contract_start ?? null,
+      mietende: tenantInfo?.mietende ?? tenantInfo?.contract_end ?? null,
+      belege: belege ?? [],
+      heute: heuteIso(),
+    });
+  }, [selectedHouseId, settings, costs, vorjahrCosts, belege, payments, manualPrepayments, tenantInfo, selectedYear]);
+
   const handleGenerate = () => {
     if (!selectedHouseId || !settings || !costs?.length) return;
 
@@ -87,6 +136,7 @@ const UtilityStatementGenerator = ({ houseId }: UtilityStatementGeneratorProps) 
       costs,
       settings: settings as UtilitySettings,
       prepayments: parseFloat(manualPrepayments) || 0,
+      kommentar: pruefung ? pruefungAlsText(pruefung, heuteIso()) : null,
     });
   };
 
@@ -360,6 +410,34 @@ const UtilityStatementGenerator = ({ houseId }: UtilityStatementGeneratorProps) 
                   </>
                 )}
               </div>
+
+              {/* Prüfkommentar (SQL 88) */}
+              {(pruefung || existingStatement?.kommentar) && (
+                <div className="rounded-lg border bg-muted/30 p-4">
+                  <p className="mb-2 flex items-center gap-2 text-sm font-semibold">
+                    <ClipboardCheck className="h-4 w-4" />
+                    Prüfkommentar {existingStatement ? '(aktueller Stand)' : '(wird mit der Abrechnung gespeichert)'}
+                  </p>
+                  {pruefung ? (
+                    <ul className="space-y-1 text-sm">
+                      {pruefung.map((x, i) => (
+                        <li key={i} className={`flex gap-2 ${STUFE_FARBE[x.stufe]}`}>
+                          <span className="w-4 shrink-0">{STUFE_ZEICHEN[x.stufe]}</span>
+                          <span>{x.text}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="whitespace-pre-line text-sm">{existingStatement?.kommentar}</p>
+                  )}
+                  {existingStatement?.kommentar && pruefung && (
+                    <details className="mt-3 text-xs text-muted-foreground">
+                      <summary className="cursor-pointer">Gespeicherter Kommentar beim Erstellen</summary>
+                      <p className="mt-1 whitespace-pre-line">{existingStatement.kommentar}</p>
+                    </details>
+                  )}
+                </div>
+              )}
 
               {existingStatement && (
                 <p className="text-xs text-muted-foreground">

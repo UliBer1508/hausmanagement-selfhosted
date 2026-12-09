@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import {
-  frueherAusUebernahme, jeKategorie, teilSumme, type GeleseneNebenkosten, type Zeile,
+  frueherAusUebernahme, jeKategorie, type GeleseneNebenkosten, type Zeile,
 } from '@/lib/nebenkostenAbrechnung';
 
 /**
@@ -40,6 +40,30 @@ export function useSaveNebenkosten() {
   return useMutation({
     mutationFn: ({ documentId, n }: { documentId: string; n: GeleseneNebenkosten }) => nebenkostenSpeichern(documentId, n),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['documents'] }),
+  });
+}
+
+/**
+ * Gelesene WEG-Abrechnungen eines Objekts — für den Prüfkommentar der
+ * Nebenkostenabrechnung (SQL 88). Objekt = 1. Zuordnung oder das Objekt der
+ * Übernahme.
+ */
+export function useNebenkostenBelege(houseId: string | null) {
+  return useQuery({
+    queryKey: ['documents', 'nebenkosten-belege', houseId],
+    enabled: !!houseId,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('documents')
+        .select('id, file_name, house_id, nebenkosten, created_at')
+        .not('nebenkosten', 'is', null)
+        .order('created_at', { ascending: false })
+        .limit(200);
+      if (error) throw error;
+      return ((data ?? []) as unknown as Array<{ id: string; file_name: string; house_id: string | null; nebenkosten: GeleseneNebenkosten }>)
+        .filter((d) => (d.nebenkosten.uebernahme?.house_id ?? d.house_id) === houseId)
+        .map((d) => ({ file_name: d.file_name, n: d.nebenkosten }));
+    },
   });
 }
 
@@ -115,7 +139,7 @@ export function useNebenkostenUebernehmen() {
     mutationFn: async (p: {
       documentId: string; fileName: string; houseId: string; jahr: number;
       n: GeleseneNebenkosten; zeilen: Zeile[]; kosten: BestehendeKosten[];
-      standardSchluessel: Record<string, string>; co2Abgezogen: boolean;
+      standardSchluessel: Record<string, string>;
     }) => {
       const gruppen = jeKategorie(p.zeilen);
       if (gruppen.length === 0) throw new Error('Keine Zeile zum Übernehmen ausgewählt.');
@@ -129,18 +153,7 @@ export function useNebenkostenUebernehmen() {
       const zeilen = gruppen.map((g) => {
         const teile = [quelle];
         if (g.namen.length > 1) teile.push(`Summe aus: ${g.namen.join(', ')}`);
-        if (p.co2Abgezogen && g.namen.some((x) => x.startsWith('Heiz- und Wasserkosten')) && p.n.co2_vermieter) {
-          const brutto = (p.n.heizkosten ?? 0).toLocaleString('de-DE', { minimumFractionDigits: 2 });
-          const co2 = p.n.co2_vermieter.toLocaleString('de-DE', { minimumFractionDigits: 2 });
-          teile.push(`Heizkostenabrechnung ${brutto} € abzgl. CO2-Vermieteranteil ${co2} € (CO2KostAufG)`);
-        }
-        const auf = p.n.heizkosten_aufteilung;
-        if (auf && g.namen.some((x) => x.startsWith('Heiz- und Wasserkosten'))) {
-          const e = (x: number) => x.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-          const m = (x: number | null) => (x != null ? `, ${x.toLocaleString('de-DE', { maximumFractionDigits: 3 })} m³` : '');
-          teile.push(`davon Heizung ${e(teilSumme(auf.heizung))} €, Warmwasser ${e(teilSumme(auf.warmwasser))} €${m(auf.warmwasser.menge_m3)}, `
-            + `Kaltwasser/Abwasser ${e(teilSumme(auf.kaltwasser))} €${m(auf.kaltwasser.menge_m3)}${auf.kaltwasser.geschaetzt ? ' (teils geschätzt)' : ''}`);
-        }
+        teile.push(...g.notizen);
         return {
           house_id: p.houseId, category_id: g.kategorie_id, year: p.jahr,
           total_amount: g.betrag, distribution_key: schluessel(g.kategorie_id), notes: teile.join(' · '),

@@ -146,7 +146,7 @@ export default function NebenkostenPanel({ documentId, fileName, houseId, nebenk
     const standardSchluessel = Object.fromEntries(kategorien.map((k) => [k.id, k.default_distribution_key]));
     uebernehmen.mutate({
       documentId, fileName, houseId: haus, jahr, n, zeilen, kosten: kontext?.kosten ?? [],
-      standardSchluessel, co2Abgezogen: co2Abziehen,
+      standardSchluessel,
     }, {
       onSuccess: (anzahl) => toast({
         title: 'In Nebenkosten übernommen',

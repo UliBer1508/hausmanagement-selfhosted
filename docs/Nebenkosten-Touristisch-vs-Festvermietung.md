@@ -118,18 +118,24 @@ Ablauf:
    `utility_costs` (bestehende werden überschrieben, Verteilerschlüssel bleibt).
 
 Regeln:
-- **Heizkosten** = „Ihre Gesamtkosten" der KALO-Abrechnung (enthält Heizung,
-  Warmwasser und Kaltwasser/Abwasser). Die Aufteilung mit Verbrauch in m³ steht
-  im Panel und in der Notiz der Heizkosten-Zeile.
-- **CO₂-Vermieteranteil** (CO2KostAufG) wird standardmäßig von den Heizkosten
-  abgezogen (abwählbar).
+- **Heizkosten** = „Ihre Gesamtkosten" der KALO-Abrechnung. Ist die
+  Aufschlüsselung lesbar (Summe passt), werden DREI Kostenarten übernommen:
+  Heizkosten (nur Heizung), Warmwasser, Wasserversorgung (Kaltwasser inkl.
+  Abwasser) — mit Verbrauch in m³ in der Notiz. Sonst eine Zeile „Heiz- und
+  Wasserkosten" (Nachtrag 09.12.2026: Wasser war in der Abrechnung an den
+  Mieter sonst nicht sichtbar).
+- **CO₂-Vermieteranteil** (CO2KostAufG) wird standardmäßig abgezogen
+  (abwählbar), je Teil so, wie KALO ihn ausweist; Rundungsrest auf die Heizung.
 - **Wirtschaftsplan** wird erkannt und nicht übernommen.
 - **Grundsteuer** steht nicht in der WEG-Abrechnung — das Panel erinnert, wenn
   sie im Vorjahr erfasst war und im Abrechnungsjahr fehlt.
 - **Kabel** ist seit 01.07.2024 nicht mehr umlagefähig und steht bei der
   Hausverwaltung unter „nicht umlagefähig" — wird nicht gelesen.
 - Positionen mit 0,00 (z. B. Wartung Parkautomat) sind vorab abgewählt.
-- Nicht gelesen: das Blatt eines TG-Stellplatzes (Bruchteilseigentum).
+- **Stellplatz** (Blatt Bruchteilseigentum, z. B. TG-Stellplatz 1/22) wird mitgelesen und als eine
+  Zeile „Tiefgaragen-Stellplatz" angeboten — nur übernehmen, wenn er mitvermietet ist (Winthirstraße: ja).
+- **Prüfkommentar** beim Erstellen der Abrechnung (SQL 88): fasst alle Prüfpunkte zusammen und
+  warnt u. a., wenn ein gelesener Stellplatz oder eine Position mit Betrag nicht abgerechnet ist.
 - Belegt nur am Layout der Haus-Treu-Süd GmbH (Winthirstraße). Andere
   Hausverwaltungen: erst mit einem echten Beispiel erweitern.
 
