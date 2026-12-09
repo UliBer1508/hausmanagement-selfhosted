@@ -309,27 +309,25 @@ const EditHouseDialog = ({ house, open, onOpenChange }: EditHouseDialogProps) =>
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[800px] max-h-[90vh] overflow-y-auto">
+      {/* Handy (09.12.2026): volle Breite, kein seitlicher Überlauf — vorher
+          drückte die Tab-Leiste (grid-cols-4, Texte ohne Umbruch) den Inhalt breiter als den Bildschirm. */}
+      <DialogContent className="w-[calc(100vw-1rem)] max-w-[calc(100vw-1rem)] sm:w-full sm:max-w-[800px] max-h-[90vh] overflow-y-auto overflow-x-hidden p-4 sm:p-6">
         <DialogHeader>
-          <DialogTitle>Haus bearbeiten: {house.name}</DialogTitle>
+          <DialogTitle className="pr-10 text-left text-base leading-snug break-words sm:text-lg">Haus bearbeiten: {house.name}</DialogTitle>
         </DialogHeader>
         
         <Tabs defaultValue="basic" className="w-full">
-          <TabsList className={`grid w-full ${
-            formData.rental_type === 'long_term' 
-              ? 'grid-cols-4'
-              : 'grid-cols-4'
-          }`}>
-            <TabsTrigger value="basic">Grunddaten</TabsTrigger>
+          <TabsList className="flex h-auto w-full flex-wrap justify-start gap-1">
+            <TabsTrigger value="basic" className="flex-1">Grunddaten</TabsTrigger>
             
             {formData.rental_type === 'long_term' ? (
-              <TabsTrigger value="tenant">🏘️ Mietvertrag</TabsTrigger>
+              <TabsTrigger value="tenant" className="flex-1">🏘️ Mietvertrag</TabsTrigger>
             ) : (
-              <TabsTrigger value="ai-settings">KI-Einstellungen</TabsTrigger>
+              <TabsTrigger value="ai-settings" className="flex-1">KI-Einstellungen</TabsTrigger>
             )}
             
-            <TabsTrigger value="fees">Nebenkosten</TabsTrigger>
-            <TabsTrigger value="inventory">Inventar</TabsTrigger>
+            <TabsTrigger value="fees" className="flex-1">Nebenkosten</TabsTrigger>
+            <TabsTrigger value="inventory" className="flex-1">Inventar</TabsTrigger>
           </TabsList>
           
           <TabsContent value="basic" className="space-y-4">
@@ -460,7 +458,7 @@ const EditHouseDialog = ({ house, open, onOpenChange }: EditHouseDialogProps) =>
                 </Alert>
               )}
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor="max_guests">Max. Gäste</Label>
                   <Input
@@ -486,7 +484,7 @@ const EditHouseDialog = ({ house, open, onOpenChange }: EditHouseDialogProps) =>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor="bedrooms">Schlafzimmer</Label>
                   <Input
@@ -548,7 +546,7 @@ const EditHouseDialog = ({ house, open, onOpenChange }: EditHouseDialogProps) =>
 
               <div className="space-y-3">
                 <Label>Ausstattung</Label>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <label className="flex items-center space-x-2 cursor-pointer">
                     <input
                       type="checkbox"
@@ -663,7 +661,7 @@ const EditHouseDialog = ({ house, open, onOpenChange }: EditHouseDialogProps) =>
                   {/* Unterschriebener Mietvertrag (Wohnen auf Zeit), 30.11.2026 */}
                   <TenantContractLink houseId={house.id} houseName={house.name} className="flex flex-wrap gap-2" />
                   {/* Persönliche Daten */}
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div className="space-y-2">
                       <Label htmlFor="tenant_name">Mieter Name</Label>
                       <Input
@@ -686,7 +684,7 @@ const EditHouseDialog = ({ house, open, onOpenChange }: EditHouseDialogProps) =>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div className="space-y-2">
                       <Label htmlFor="tenant_phone">Telefon</Label>
                       <Input
@@ -709,7 +707,7 @@ const EditHouseDialog = ({ house, open, onOpenChange }: EditHouseDialogProps) =>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div className="space-y-2">
                       <Label htmlFor="additional_costs">Nebenkosten (€)</Label>
                       <Input
@@ -730,7 +728,7 @@ const EditHouseDialog = ({ house, open, onOpenChange }: EditHouseDialogProps) =>
                   </div>
 
                   {/* Vertragsdaten */}
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div className="space-y-2">
                       <Label htmlFor="contract_start">Vertragsbeginn</Label>
                       <Input
@@ -776,7 +774,7 @@ const EditHouseDialog = ({ house, open, onOpenChange }: EditHouseDialogProps) =>
 
                   {/* Vereinbartes Mietende vor dem Vertragsende (06.12.2026): Vertragsende bleibt der
                       letzte Tag, bis zu dem Mieten angelegt werden (generate-tenant-payments) */}
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div className="space-y-2">
                       <Label htmlFor="mietende">Vereinbartes Mietende (falls früher)</Label>
                       <Input
@@ -798,7 +796,7 @@ const EditHouseDialog = ({ house, open, onOpenChange }: EditHouseDialogProps) =>
                   </div>
 
                   {/* Finanzielle Details */}
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div className="space-y-2">
                       <Label htmlFor="deposit_amount">Kaution (€)</Label>
                       <Input
@@ -902,7 +900,7 @@ const EditHouseDialog = ({ house, open, onOpenChange }: EditHouseDialogProps) =>
               <>
                 <Card>
                   <CardHeader>
-                    <CardTitle>Betriebskosten (Festvermietung)</CardTitle>
+                    <CardTitle className="text-lg sm:text-2xl">Betriebskosten (Festvermietung)</CardTitle>
                     <CardDescription>
                       Jährliche Kosten des Objekts (z. B. Wasser, Heizung, Müll, Internet), ihre
                       Verteilung auf den Mieter und die Jahresabrechnung gegen die

@@ -21,10 +21,10 @@ interface UtilityCostsPanelProps {
 const UtilityCostsPanel = ({ houseId }: UtilityCostsPanelProps) => {
   return (
     <Tabs defaultValue="settings" className="space-y-4">
-      <TabsList className="flex flex-wrap h-auto">
-        <TabsTrigger value="settings">Einstellungen</TabsTrigger>
-        <TabsTrigger value="costs">Kosten erfassen</TabsTrigger>
-        <TabsTrigger value="statement">Abrechnung</TabsTrigger>
+      <TabsList className="flex h-auto w-full flex-wrap">
+        <TabsTrigger value="settings" className="flex-1">Einstellungen</TabsTrigger>
+        <TabsTrigger value="costs" className="flex-1">Kosten erfassen</TabsTrigger>
+        <TabsTrigger value="statement" className="flex-1">Abrechnung</TabsTrigger>
       </TabsList>
       <TabsContent value="settings">
         <UtilityCostSettings houseId={houseId} />
