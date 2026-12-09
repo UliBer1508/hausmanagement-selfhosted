@@ -309,14 +309,15 @@ const EditHouseDialog = ({ house, open, onOpenChange }: EditHouseDialogProps) =>
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      {/* Handy (09.12.2026): volle Breite, kein seitlicher Überlauf — vorher
-          drückte die Tab-Leiste (grid-cols-4, Texte ohne Umbruch) den Inhalt breiter als den Bildschirm. */}
-      <DialogContent className="w-[calc(100vw-1rem)] max-w-[calc(100vw-1rem)] sm:w-full sm:max-w-[800px] max-h-[90vh] overflow-y-auto overflow-x-hidden p-4 sm:p-6">
+      {/* Handy (09.12.2026): volle Breite, kein seitlicher Überlauf. DialogContent ist ein
+          CSS-Grid — ohne grid-cols-[minmax(0,1fr)] wird die Spalte so breit wie das breiteste
+          Kind (z. B. eine Kostenart-Zeile ohne Umbruch) und alles wird rechts abgeschnitten. */}
+      <DialogContent className="w-[calc(100vw-1rem)] max-w-[calc(100vw-1rem)] grid-cols-[minmax(0,1fr)] sm:w-full sm:max-w-[800px] max-h-[90vh] overflow-y-auto overflow-x-hidden p-4 sm:p-6">
         <DialogHeader>
           <DialogTitle className="pr-10 text-left text-base leading-snug break-words sm:text-lg">Haus bearbeiten: {house.name}</DialogTitle>
         </DialogHeader>
         
-        <Tabs defaultValue="basic" className="w-full">
+        <Tabs defaultValue="basic" className="w-full min-w-0">
           <TabsList className="flex h-auto w-full flex-wrap justify-start gap-1">
             <TabsTrigger value="basic" className="flex-1">Grunddaten</TabsTrigger>
             

@@ -221,7 +221,7 @@ const UtilityCostSettings = ({ houseId }: UtilityCostSettingsProps) => {
           {/* Gebäudedaten */}
           <Card>
             <CardHeader className="pb-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <CardTitle className="flex items-center gap-2 text-lg">
                   <Settings className="h-5 w-5" />
                   Gebäudedaten
@@ -341,7 +341,7 @@ const UtilityCostSettings = ({ houseId }: UtilityCostSettingsProps) => {
           {/* Aktive Kostenarten */}
           <Card>
             <CardHeader className="pb-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <CardTitle className="text-lg">Kostenarten</CardTitle>
                 <div className="flex flex-wrap gap-2">
                   <Button onClick={openCreateDialog} size="sm" variant="outline">
@@ -362,8 +362,8 @@ const UtilityCostSettings = ({ houseId }: UtilityCostSettingsProps) => {
             <CardContent>
               <div className="space-y-3">
                 {countryCategories.map(category => (
-                  <div key={category.id} className="flex items-center justify-between py-2 border-b last:border-0">
-                    <div className="flex items-center gap-3">
+                  <div key={category.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 border-b last:border-0">
+                    <div className="flex min-w-0 items-center gap-3">
                       <Checkbox
                         id={category.id}
                         checked={activeCategories.has(category.id)}
@@ -377,9 +377,9 @@ const UtilityCostSettings = ({ houseId }: UtilityCostSettingsProps) => {
                           setActiveCategories(newActive);
                         }}
                       />
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <Label htmlFor={category.id} className="cursor-pointer font-medium">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Label htmlFor={category.id} className="cursor-pointer font-medium break-words">
                             {category.name}
                           </Label>
                           {!category.is_system && (
@@ -393,7 +393,7 @@ const UtilityCostSettings = ({ houseId }: UtilityCostSettingsProps) => {
                         )}
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="ml-7 flex items-center gap-2 sm:ml-0">
                       <span className="text-xs text-muted-foreground">
                         {distributionKeyLabels[category.default_distribution_key] || category.default_distribution_key}
                       </span>
