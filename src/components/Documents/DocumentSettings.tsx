@@ -22,6 +22,7 @@ const PRUEFUNG_LABEL: Record<Pruefung, string> = {
   zahlung: 'Zahlung — bezahlt?',
   buchung: 'Buchung — im System erfasst?',
   kontoauszug: 'Kontoauszug — jede Zahlung im System?',
+  nebenkosten: 'Nebenkostenabrechnung — in Betriebskosten übernommen?',
 };
 
 const COLORS: Record<string, string> = {
@@ -34,9 +35,9 @@ const COLORS: Record<string, string> = {
 };
 
 const ART_LABEL: Record<string, string> = {
-  haus: 'Haus', provider: 'Dienstleister', vendor: 'Vendor', portal: 'Buchungsportal',
+  haus: 'Haus/Wohnung', provider: 'Dienstleister', vendor: 'Vendor', portal: 'Buchungsportal',
   buchung: 'Buchung', reinigung: 'Reinigung', waesche: 'Wäschelieferung',
-  verfahren: 'Rechtliches Verfahren',
+  verfahren: 'Rechtliches Verfahren', mieter: 'Mieter',
 };
 
 /** Objekte, die einen eigenen Ablageort haben koennen. */

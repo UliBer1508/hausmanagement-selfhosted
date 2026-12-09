@@ -1,0 +1,395 @@
+/**
+ * nebenkostenAbrechnung.ts — WEG-Jahresabrechnung (Hausgeldabrechnung) lesen
+ * und die umlagefähigen Kosten den Kostenarten der Betriebskosten zuordnen.
+ *
+ * Seit 09.12.2026 (SQL 87). Zweck: Die Abrechnung der Hausverwaltung kommt
+ * als PDF. Bisher wurden die Beträge von Hand in den Tab „Nebenkosten"
+ * (utility_costs) übertragen — dabei landeten am 09.12.2026 Werte aus dem
+ * Wirtschaftsplan (Schätzung) statt aus der Abrechnung (Ist), und eine
+ * Position stand auf 0,00. Dieser Leser nimmt die Zahlen direkt aus dem PDF.
+ *
+ * Reine Logik, keine Abfragen. Gespeichert wird erst, wenn Uli im
+ * Status-Fenster des Dokuments bestätigt (NebenkostenPanel →
+ * useNebenkostenUebernehmen).
+ *
+ * Eingabe ist der Text aus pdfToText() (lib/pdfText.ts). Belegt an der
+ * echten Abrechnung 2025 der Haus-Treu-Süd GmbH (WEG Winthirstraße 4,
+ * Whg. 1.502, erstellt 09.12.2026). Die Zeilen sehen dort so aus:
+ *
+ *   Umlagefähige Ausgaben
+ *   Müllentsorgung 26,552/1.000stel-MEA Ges 11.074,77 - 294,06 -
+ *   Wartung Parkautomat 0/1 Parkautomat VWG 1.373,71 - 0,00
+ *   79.975,87 - 2.115,98 -                         (Zwischensumme, ohne Name)
+ *   Heizkosten/WW/KW lt. BFW Heizkosten lt. Kalorimeta 3.384,95 -
+ *   Summe umlagefähige Ausgaben 150.194,63 - 5.500,93 -
+ *   Nicht umlagefähige Ausgaben
+ *   …
+ *   Ihre Gesamtkosten 3.384,95 EUR                 (KALO-Heizkostenabrechnung)
+ *   In Ihren Gesamtkosten enthalten: … CO2-Kostenanteil Vermieter 27,65 Euro* | …
+ *
+ * Spalten: Verteilerschlüssel · Insgesamt · Ihr Anteil. Übernommen wird
+ * „Ihr Anteil" (die Wohnung trägt der Mieter allein).
+ *
+ * HEIZKOSTEN kommen aus der beigefügten Heizkostenabrechnung („Ihre
+ * Gesamtkosten"), nicht aus der Zeile in der WEG-Abrechnung — dort steht der
+ * Betrag nur in einer Spalte und die Spalte ist im Text nicht erkennbar.
+ * Kalt- und Warmwasser sind darin enthalten.
+ *
+ * Nicht gelesen: das Blatt des Tiefgaragen-Stellplatzes (Bruchteilseigentum)
+ * — dessen Überschriften sind im PDF als Einzelglyphen gesetzt und im Text
+ * nicht lesbar. Ein Stellplatz gehört nur dann in die Nebenkosten, wenn er
+ * mitvermietet ist; das bleibt Handeingabe.
+ */
+
+export type NebenkostenArt = 'abrechnung' | 'wirtschaftsplan' | 'unbekannt';
+
+export interface NebenkostenPosition {
+  /** Bezeichnung wie in der Abrechnung, z. B. „Müllentsorgung". */
+  name: string;
+  /** Verteilerschlüssel wie in der Abrechnung, z. B. „26,552/1.000stel-MEA Ges". */
+  schluessel: string | null;
+  /** Spalte „Insgesamt" (ganze WEG). */
+  gesamt: number;
+  /** Spalte „Ihr Anteil" — das, was in die Betriebskosten übernommen wird. */
+  anteil: number;
+}
+
+/**
+ * Aufschlüsselung der Heizkostenabrechnung (Abschnitt „Verteilung der Kosten —
+ * Ihre Abrechnung"): je Kostenart Grund- und Verbrauchskosten plus die
+ * Verbrauchsmenge, soweit sie in Kubikmetern angegeben ist.
+ */
+export interface HeizkostenTeil {
+  grundkosten: number;
+  verbrauchskosten: number;
+  /** Ihre Verbrauchsmenge in m³ (nur Wasser). */
+  menge_m3: number | null;
+  /** Mindestens ein Zähler geschätzt (Kennzeichen „T"). */
+  geschaetzt?: boolean;
+}
+
+export interface HeizkostenAufteilung {
+  heizung: HeizkostenTeil;
+  warmwasser: HeizkostenTeil;
+  /** Kaltwasser inkl. Abwasser; Menge inklusive Warmwasser (so weist es KALO aus). */
+  kaltwasser: HeizkostenTeil;
+}
+
+export interface Uebernahme {
+  am: string;
+  house_id: string;
+  jahr: number;
+  /** Was je Kostenart geschrieben wurde (für „früher so zugeordnet"). */
+  zeilen: Array<{ name: string; kategorie_id: string; betrag: number }>;
+}
+
+/** Inhalt von documents.nebenkosten (jsonb, SQL 87). */
+export interface GeleseneNebenkosten {
+  version: 1;
+  art: NebenkostenArt;
+  jahr: number | null;
+  positionen: NebenkostenPosition[];
+  /** „Summe umlagefähige Ausgaben", Spalte Ihr Anteil — zur Kontrolle. */
+  summe_umlagefaehig: number | null;
+  /** Heizkostenabrechnung: Ihre Gesamtkosten (inkl. Kalt-/Warmwasser). */
+  heizkosten: number | null;
+  /** CO2-Kostenanteil Vermieter (CO2KostAufG) — dem Mieter gutzuschreiben. */
+  co2_vermieter: number | null;
+  /** Heizung / Warmwasser / Kaltwasser einzeln (fehlt bei älteren Lesungen). */
+  heizkosten_aufteilung?: HeizkostenAufteilung | null;
+  /** Hausgeld-Ergebnis des Eigentümers (negativ = Nachzahlung). */
+  ergebnis: number | null;
+  gelesen_am: string;
+  uebernahme?: Uebernahme | null;
+}
+
+const BETRAG = String.raw`-?\d{1,3}(?:\.\d{3})*,\d{2}`;
+
+/** „11.074,77" -> 11074.77 */
+export function zahl(s: string): number {
+  return Number(s.replace(/\./g, '').replace(',', '.'));
+}
+
+const ZWEI_BETRAEGE = new RegExp(String.raw`^(.*?)\s*(${BETRAG})\s*([-+])?\s+(${BETRAG})\s*([-+])?\s*$`);
+
+/** Verteilerschlüssel beginnt mit einem Bruch: „26,552/1.000stel", „0/1 Parkautomat", „1/25 Anzahl". */
+const SCHLUESSEL_START = /\s(\d+(?:,\d+)?\/\S.*)$/;
+
+function trenneNameSchluessel(vorne: string): { name: string; schluessel: string | null } {
+  const m = vorne.match(SCHLUESSEL_START);
+  if (!m || m.index === undefined) return { name: vorne.trim(), schluessel: null };
+  return { name: vorne.slice(0, m.index).trim(), schluessel: m[1].trim() };
+}
+
+/**
+ * Liest eine WEG-Jahresabrechnung. Liefert null, wenn der Text keine
+ * Abrechnung ist (kein Abschnitt „Umlagefähige Ausgaben" und keine
+ * Heizkosten gefunden).
+ */
+export function leseNebenkostenAbrechnung(text: string, heute = new Date()): GeleseneNebenkosten | null {
+  const zeilen = text.split(/\r?\n/).map((z) => z.replace(/\s+/g, ' ').trim()).filter(Boolean);
+
+  const ja = text.match(/Jahresabrechnung\s+(\d{4})/);
+  const wp = text.match(/Wirtschaftsplan\s+(\d{4})/);
+  const art: NebenkostenArt = ja ? 'abrechnung' : wp ? 'wirtschaftsplan' : 'unbekannt';
+  let jahr = ja ? Number(ja[1]) : wp ? Number(wp[1]) : null;
+  if (!jahr) {
+    const z = text.match(/(?:Abrechnungszeitraum|Zeitraum vom)\s+01\.01\.(\d{4})\s*-\s*31\.12\.\1/);
+    if (z) jahr = Number(z[1]);
+  }
+
+  const positionen: NebenkostenPosition[] = [];
+  let summe: number | null = null;
+  let ergebnis: number | null = null;
+  let abschnitt: 'vor' | 'umlage' | 'danach' = 'vor';
+
+  for (const z of zeilen) {
+    if (abschnitt === 'vor') {
+      if (/^Umlagef(ä|a)hige Ausgaben$/i.test(z)) abschnitt = 'umlage';
+      continue;
+    }
+    if (abschnitt === 'umlage') {
+      if (/^Nicht umlagef/i.test(z)) { abschnitt = 'danach'; continue; }
+      const m = z.match(ZWEI_BETRAEGE);
+      if (!m) continue;
+      const vorne = m[1].trim();
+      if (/^Summe umlagef/i.test(vorne)) { summe = zahl(m[4]); abschnitt = 'danach'; continue; }
+      if (!vorne || /^Summe\b/i.test(vorne)) continue; // Zwischensumme ohne Namen
+      const { name, schluessel } = trenneNameSchluessel(vorne);
+      if (!name) continue;
+      positionen.push({ name, schluessel, gesamt: zahl(m[2]), anteil: zahl(m[4]) });
+      continue;
+    }
+    // Hausgeld-Ergebnis des Eigentümers (nur das erste — das der Wohnung).
+    if (ergebnis === null) {
+      const e = z.match(new RegExp(String.raw`^Abrechnungsergebnis\s+${BETRAG}\s*[-+]?\s+(${BETRAG})\s*([-+])?$`));
+      if (e) ergebnis = zahl(e[1]) * (e[2] === '-' ? -1 : 1);
+    }
+  }
+
+  const heiz = text.match(new RegExp(String.raw`Ihre Gesamtkosten\s+(${BETRAG})\s*EUR`));
+  const co2 = text.match(new RegExp(String.raw`In Ihren Gesamtkosten enthalten:[^\n]*?Vermieter\s+(${BETRAG})\s*Euro`));
+
+  if (positionen.length === 0 && !heiz) return null;
+  const aufteilung = heiz ? leseHeizkostenAufteilung(zeilen) : null;
+
+  return {
+    version: 1,
+    art,
+    jahr,
+    positionen,
+    summe_umlagefaehig: summe,
+    heizkosten: heiz ? zahl(heiz[1]) : null,
+    co2_vermieter: co2 ? zahl(co2[1]) : null,
+    heizkosten_aufteilung: aufteilung,
+    ergebnis,
+    gelesen_am: heute.toISOString(),
+    uebernahme: null,
+  };
+}
+
+const MENGE = String.raw`\d+(?:\.\d{3})*(?:,\d+)?`;
+/** „… 1,17233762 133,52 156,53 EUR" -> Ihre Einheiten, Ihre Kosten */
+const IHR_TEIL = new RegExp(String.raw`(${MENGE})\s+(?:\(T\)\s+)?(${BETRAG})\s*EUR(?:\s*\(\d+\))?\s*$`);
+
+/**
+ * Liest die Aufschlüsselung aus der KALO-Heizkostenabrechnung. Die Umlaute
+ * gehen dort beim Lesen verloren („Kosten f r Warmwasser"), deshalb wird nur
+ * auf „Kosten f…r", „Warmwasser", „Kaltwasser" und die Prozentzeilen geprüft.
+ * Alles, was weder Warm- noch Kaltwasser ist (Nutzergruppen wie „Fremd bis
+ * 11.06.25", „Heizkostenverteiler"), zählt zur Heizung.
+ * Liefert null, wenn die Summe nicht zu „Ihre Gesamtkosten" passt — dann
+ * lieber nichts zeigen als etwas Falsches.
+ */
+export function leseHeizkostenAufteilung(zeilen: string[]): HeizkostenAufteilung | null {
+  const start = zeilen.findIndex((z) => /^Verteilung der Kosten Ihre Abrechnung/.test(z));
+  if (start < 0) return null;
+  const leer = (): HeizkostenTeil => ({ grundkosten: 0, verbrauchskosten: 0, menge_m3: null });
+  const a: HeizkostenAufteilung = { heizung: leer(), warmwasser: leer(), kaltwasser: leer() };
+  let gruppe: keyof HeizkostenAufteilung = 'heizung';
+  const gesamtZeile = zeilen.find((z) => /^Ihre Gesamtkosten/.test(z));
+  const gesamt = gesamtZeile?.match(new RegExp(BETRAG));
+
+  for (const z of zeilen.slice(start + 1)) {
+    if (/^Ihre Gesamtkosten/.test(z)) break;
+    if (/^Kosten f\S*\s*r?\s/.test(z)) {
+      if (/Kaltwasser/.test(z)) {
+        const m = z.match(IHR_TEIL);
+        if (m) {
+          a.kaltwasser.verbrauchskosten += zahl(m[2]);
+          if (/Wasser\s+\S+\s+\S+/.test(z)) a.kaltwasser.menge_m3 = zahl(m[1]);
+          if (/\(T\)/.test(z)) a.kaltwasser.geschaetzt = true;
+        }
+        gruppe = 'heizung';
+        continue;
+      }
+      gruppe = /Warmwasser/.test(z) ? 'warmwasser' : 'heizung';
+      continue;
+    }
+    const prozent = z.match(/^(\d+)%\s+(Grundkosten|Verbrauchskosten)/);
+    if (!prozent) continue;
+    const m = z.match(IHR_TEIL);
+    if (!m) continue;
+    const t = a[gruppe];
+    if (prozent[2] === 'Grundkosten') t.grundkosten += zahl(m[2]);
+    else {
+      t.verbrauchskosten += zahl(m[2]);
+      if (/Wasser/.test(z)) t.menge_m3 = (t.menge_m3 ?? 0) + zahl(m[1]);
+    }
+  }
+
+  const r2 = (x: number) => Math.round(x * 100) / 100;
+  for (const t of Object.values(a)) { t.grundkosten = r2(t.grundkosten); t.verbrauchskosten = r2(t.verbrauchskosten); }
+  const summe = r2(Object.values(a).reduce((s, t) => s + t.grundkosten + t.verbrauchskosten, 0));
+  if (!gesamt || Math.abs(summe - zahl(gesamt[0])) >= 0.01) return null;
+  return a;
+}
+
+/** Summe eines Teils (Grund + Verbrauch). */
+export const teilSumme = (t: HeizkostenTeil) => Math.round((t.grundkosten + t.verbrauchskosten) * 100) / 100;
+
+/* ================================================================
+   Zuordnung Abrechnungsposition -> Kostenart (utility_cost_categories)
+   ================================================================ */
+
+export interface KategorieRef { id: string; name: string; }
+
+/**
+ * Stichworte der Hausverwaltung -> Kostenarten im System, in Vorrang-
+ * reihenfolge. Reihenfolge der Regeln zählt: „Aufzug, Wartung, Notruf" ist
+ * Aufzug (nicht Wartung), „Dach- u. Balkonrinnenreinigung" ist Dach (nicht
+ * Gebäudereinigung).
+ */
+const STICHWORTE: Array<[RegExp, string[]]> = [
+  [/aufzug|lift/i, ['Aufzug']],
+  [/m(ü|u)ll/i, ['Müllabfuhr']],
+  [/entw(ä|a)sserung|kanal/i, ['Entwässerung', 'Kanalgebühren']],
+  [/stra(ß|ss)enreinigung|winterdienst/i, ['Straßenreinigung', 'Winterdienst']],
+  [/hausstrom|allgemeinstrom/i, ['Hausstrom', 'Allgemeinstrom']],
+  [/haftpflicht/i, ['Vers. Haftpflicht']],
+  [/geb(ä|a)ude/i, ['Vers. Gebäude', 'Gebäudeversicherung']],
+  [/hausmeister|hauswart/i, ['Hauswart']],
+  [/garten/i, ['Gartenpflege']],
+  [/dach|rinne/i, ['Wartung Dach', 'Dachrinnenreinigung']],
+  [/\brwa\b|rauchabzug/i, ['Wartung RWA']],
+  [/parkautomat/i, ['Parkautomat']],
+  [/garage|\btg\b/i, ['Betriebskosten Garage']],
+  [/legionell|trinkwasserbeprobung/i, ['Trinkwasserbeprobung auf Legionellen']],
+  [/spielplatz/i, ['Sicherheitsprüfung Spielplatz']],
+  [/kabel/i, ['Kabelanschluss']],
+  [/schornstein|kaminfeger|rauchfang/i, ['Schornsteinreinigung', 'Rauchfangkehrer']],
+  [/grundsteuer/i, ['Grundsteuer']],
+  [/sons(ti|it)ge/i, ['Sonstige Betriebskosten']],
+  [/treppenhaus|geb(ä|a)udereinigung/i, ['Gebäudereinigung']],
+  [/wasser/i, ['Wasserversorgung']],
+];
+
+const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
+
+/**
+ * Schlägt die Kostenart für eine Abrechnungsposition vor.
+ *
+ *  1. Früher für dieses Haus so zugeordnet (aus einer früheren Übernahme).
+ *  2. Stichwort -> Kandidatennamen. Gibt es mehrere Kostenarten mit dem Namen
+ *     (z. B. „Heizkosten" zweimal), gewinnt die, die das Haus schon nutzt.
+ *  3. Gleicher Name.
+ * Sonst null — dann wählt Uli selbst.
+ */
+export function schlageKategorieVor(
+  name: string,
+  kategorien: KategorieRef[],
+  vomHausGenutzt: string[],
+  frueher: Record<string, string>,
+): string | null {
+  const f = frueher[norm(name)];
+  if (f && kategorien.some((k) => k.id === f)) return f;
+
+  const waehle = (namen: string[]): string | null => {
+    const treffer = kategorien.filter((k) => namen.some((n) => norm(n) === norm(k.name)));
+    if (treffer.length === 0) return null;
+    // vomHausGenutzt ist nach Jahr absteigend sortiert: die zuletzt genutzte gewinnt.
+    const genutzt = vomHausGenutzt.find((id) => treffer.some((k) => k.id === id));
+    if (genutzt) return genutzt;
+    // Reihenfolge der Kandidatennamen zählt, nicht die der Kategorienliste.
+    for (const n of namen) {
+      const k = treffer.find((t) => norm(t.name) === norm(n));
+      if (k) return k.id;
+    }
+    return treffer[0].id;
+  };
+
+  for (const [re, namen] of STICHWORTE) {
+    if (re.test(name)) {
+      const id = waehle(namen);
+      if (id) return id;
+    }
+  }
+  return waehle([name]);
+}
+
+/** Heizkosten-Kostenart: bevorzugt die, die das Haus zuletzt genutzt hat. */
+export function heizkostenKategorie(kategorien: KategorieRef[], vomHausGenutzt: string[]): string | null {
+  const h = kategorien.filter((k) => norm(k.name) === 'heizkosten');
+  return vomHausGenutzt.find((id) => h.some((k) => k.id === id)) ?? h[0]?.id ?? null;
+}
+
+export interface Zeile {
+  /** Schlüssel in der Oberfläche. */
+  key: string;
+  name: string;
+  betrag: number;
+  kategorie_id: string | null;
+  uebernehmen: boolean;
+}
+
+/** Baut die Vorschlagsliste für die Oberfläche (Positionen + Heizkosten). */
+export function bildeZeilen(
+  n: GeleseneNebenkosten,
+  kategorien: KategorieRef[],
+  vomHausGenutzt: string[],
+  frueher: Record<string, string>,
+  co2Abziehen: boolean,
+): Zeile[] {
+  const out: Zeile[] = n.positionen.map((p, i) => {
+    const kategorie_id = schlageKategorieVor(p.name, kategorien, vomHausGenutzt, frueher);
+    return {
+      key: `p${i}`, name: p.name, betrag: p.anteil, kategorie_id,
+      uebernehmen: p.anteil !== 0 && !!kategorie_id,
+    };
+  });
+  if (n.heizkosten != null) {
+    const abzug = co2Abziehen && n.co2_vermieter ? n.co2_vermieter : 0;
+    const kategorie_id = frueher['heizkosten'] ?? heizkostenKategorie(kategorien, vomHausGenutzt);
+    out.push({
+      key: 'heiz',
+      name: abzug ? 'Heiz- und Wasserkosten (abzgl. CO₂-Vermieteranteil)' : 'Heiz- und Wasserkosten',
+      betrag: Math.round((n.heizkosten - abzug) * 100) / 100,
+      kategorie_id,
+      uebernehmen: !!kategorie_id,
+    });
+  }
+  return out;
+}
+
+/**
+ * Fasst die gewählten Zeilen je Kostenart zusammen — zwei Positionen können
+ * auf dieselbe Kostenart fallen; utility_costs hat je Haus/Kostenart/Jahr
+ * genau eine Zeile (UNIQUE house_id, category_id, year).
+ */
+export function jeKategorie(zeilen: Zeile[]): Array<{ kategorie_id: string; betrag: number; namen: string[] }> {
+  const m = new Map<string, { kategorie_id: string; betrag: number; namen: string[] }>();
+  for (const z of zeilen) {
+    if (!z.uebernehmen || !z.kategorie_id) continue;
+    const e = m.get(z.kategorie_id) ?? { kategorie_id: z.kategorie_id, betrag: 0, namen: [] };
+    e.betrag = Math.round((e.betrag + z.betrag) * 100) / 100;
+    e.namen.push(z.name);
+    m.set(z.kategorie_id, e);
+  }
+  return [...m.values()];
+}
+
+/** Schlüssel für „früher so zugeordnet": Positionsname -> Kostenart. */
+export function frueherAusUebernahme(u: Uebernahme | null | undefined, ziel: Record<string, string> = {}) {
+  for (const z of u?.zeilen ?? []) ziel[norm(z.name.startsWith('Heiz- und Wasserkosten') ? 'heizkosten' : z.name)] = z.kategorie_id;
+  return ziel;
+}

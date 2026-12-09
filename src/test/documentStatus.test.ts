@@ -63,3 +63,22 @@ describe('dokumentStatus', () => {
     expect(fehlt?.offen).toBe(true);
   });
 });
+
+describe('dokumentStatus — Nebenkostenabrechnung (SQL 87)', () => {
+  const nk = { ...basis, pruefung: 'nebenkosten' as const };
+  it('nicht gelesen ist offen', () => {
+    expect(dokumentStatus({ ...nk, nebenkosten: null })).toMatchObject({ zustand: 'pruefen', offen: true });
+  });
+  it('gelesen, nicht uebernommen ist offen', () => {
+    const s = dokumentStatus({ ...nk, nebenkosten: { art: 'abrechnung', jahr: 2025, uebernommen_am: null } });
+    expect(s).toMatchObject({ zustand: 'pruefen', offen: true, text: 'gelesen · 2025 · nicht übernommen' });
+  });
+  it('uebernommen ist erledigt', () => {
+    const s = dokumentStatus({ ...nk, nebenkosten: { art: 'abrechnung', jahr: 2025, uebernommen_am: '2026-12-09T12:00:00Z' } });
+    expect(s).toMatchObject({ zustand: 'erfasst', offen: false, text: 'übernommen 09.12.2026 · 2025' });
+  });
+  it('Wirtschaftsplan braucht keine Uebernahme', () => {
+    const s = dokumentStatus({ ...nk, nebenkosten: { art: 'wirtschaftsplan', jahr: 2025, uebernommen_am: null } });
+    expect(s).toMatchObject({ zustand: 'erfasst', offen: false, text: 'Wirtschaftsplan 2025 · keine Übernahme' });
+  });
+});

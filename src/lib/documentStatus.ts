@@ -11,6 +11,8 @@
  *   zahlung  -> bezahlt / wird eingezogen / offen / ueberfaellig
  *   buchung  -> Buchung im System erfasst / fehlt
  *   kontoauszug -> jede Zeile im System? (SQL 86, bank_statement_lines)
+ *   nebenkosten -> WEG-Abrechnung gelesen und in die Betriebskosten
+ *                  (utility_costs) uebernommen? (SQL 87, documents.nebenkosten)
  *   keine    -> kein Status
  *
  * EINE WAHRHEIT: Haengt an einem Dokument eine Provider-Rechnung
@@ -19,7 +21,7 @@
  * und die Dokumentliste zeigen sonst irgendwann Verschiedenes.
  */
 
-export type Pruefung = 'keine' | 'zahlung' | 'buchung' | 'kontoauszug';
+export type Pruefung = 'keine' | 'zahlung' | 'buchung' | 'kontoauszug' | 'nebenkosten';
 
 export type Zustand =
   | 'bezahlt' | 'einzug' | 'offen' | 'ueberfaellig' | 'storniert'
@@ -32,6 +34,14 @@ export interface KontoauszugInfo {
   datum_abweichend: number;
   offen_im_system: number;
   fehlt: number;
+}
+
+/** Nebenkostenabrechnung (SQL 87): was gelesen und ob uebernommen. */
+export interface NebenkostenInfo {
+  art: 'abrechnung' | 'wirtschaftsplan' | 'unbekannt';
+  jahr: number | null;
+  /** Datum der Uebernahme in utility_costs, null = noch nicht. */
+  uebernommen_am: string | null;
 }
 
 export interface ProviderRechnung {
@@ -62,6 +72,8 @@ export interface StatusEingabe {
   buchung: BuchungInfo | null;
   /** Kontoauszug: Ergebnis des Abgleichs, null = noch nicht gelesen. */
   konto?: KontoauszugInfo | null;
+  /** Nebenkostenabrechnung: null = noch nicht gelesen. */
+  nebenkosten?: NebenkostenInfo | null;
   /** Heutiges Datum als YYYY-MM-DD — von aussen, damit testbar. */
   heute: string;
 }
@@ -103,6 +115,18 @@ const datum = (iso: string) => {
 };
 
 export function dokumentStatus(e: StatusEingabe): DokStatus | null {
+  if (e.pruefung === 'nebenkosten') {
+    const n = e.nebenkosten;
+    if (!n) return { zustand: 'pruefen', text: 'noch nicht gelesen', offen: true };
+    if (n.art === 'wirtschaftsplan') {
+      return { zustand: 'erfasst', text: `Wirtschaftsplan${n.jahr ? ` ${n.jahr}` : ''} · keine Übernahme`, offen: false };
+    }
+    if (n.uebernommen_am) {
+      return { zustand: 'erfasst', text: `übernommen ${datum(n.uebernommen_am)}${n.jahr ? ` · ${n.jahr}` : ''}`, offen: false };
+    }
+    return { zustand: 'pruefen', text: `gelesen${n.jahr ? ` · ${n.jahr}` : ''} · nicht übernommen`, offen: true };
+  }
+
   if (e.pruefung === 'kontoauszug') {
     const k = e.konto;
     if (!k) return { zustand: 'pruefen', text: 'noch nicht gelesen', offen: true };

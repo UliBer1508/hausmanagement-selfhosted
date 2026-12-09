@@ -47,6 +47,9 @@ import WaescheAbgleichPanel from '@/components/Documents/WaescheAbgleichPanel';
 import KontoauszugPanel from '@/components/Documents/KontoauszugPanel';
 import { leseKontoauszug, KONTOAUSZUG_ENDUNGEN } from '@/lib/kontoauszug';
 import { kontoauszugSpeichern, kontoauszugText } from '@/hooks/useKontoauszug';
+import NebenkostenPanel from '@/components/Documents/NebenkostenPanel';
+import { leseNebenkostenAbrechnung } from '@/lib/nebenkostenAbrechnung';
+import { nebenkostenSpeichern, nebenkostenText } from '@/hooks/useNebenkosten';
 import {
   bildeAbgleich,
   offeneEntscheidungen,
@@ -76,7 +79,8 @@ const LINK_TARGETS: { key: LinkTarget; label: string }[] = [
   { key: 'provider', label: 'Dienstleister' },
   { key: 'vendor', label: 'Vendor' },
   { key: 'portal', label: 'Buchungsportal' },
-  { key: 'haus', label: 'Haus' },
+  { key: 'haus', label: 'Haus/Wohnung' },
+  { key: 'mieter', label: 'Mieter' },
   { key: 'buchung', label: 'Buchung' },
   { key: 'reinigung', label: 'Reinigung' },
   { key: 'waesche', label: 'Wäschelieferung' },
@@ -106,6 +110,8 @@ export default function DocumentsTab() {
   const removeDoc = useRemoveDocument();
   // Rechtliche Verfahren als Filter (SQL 71)
   const { data: verfahrenListe = [] } = useEntities('verfahren', '');
+  // Mieter als Filter (SQL 87)
+  const { data: mieterListe = [] } = useEntities('mieter', '');
 
   const [view, setView] = useState<'suche' | 'ordner'>('suche');
   const [dialog, setDialog] = useState<'upload' | 'settings' | null>(null);
@@ -196,6 +202,11 @@ export default function DocumentsTab() {
         rechnung: d.laundry_invoices ?? d.cleaning_invoices ?? null,
         buchung: d.buchung_info ?? null,
         konto: d.konto_info ?? null,
+        nebenkosten: d.nebenkosten ? {
+          art: d.nebenkosten.art,
+          jahr: d.nebenkosten.uebernahme?.jahr ?? d.nebenkosten.jahr,
+          uebernommen_am: d.nebenkosten.uebernahme?.am ?? null,
+        } : null,
         heute,
       }));
     }
@@ -318,8 +329,11 @@ export default function DocumentsTab() {
     // Verfahren (SQL 71) nur, wenn Dokumente daran haengen — sonst wird die Liste lang
     ...verfahrenListe.filter((v) => cObjekt[`verfahren:${v.id}`])
       .map((v) => ({ key: `verfahren:${v.id}`, label: `⚖️ ${v.label}`, n: cObjekt[`verfahren:${v.id}`], color: 'rose' })),
+    // Mieter (SQL 87) ebenfalls nur mit Dokumenten
+    ...mieterListe.filter((m) => cObjekt[`mieter:${m.id}`])
+      .map((m) => ({ key: `mieter:${m.id}`, label: `👤 ${m.label}`, n: cObjekt[`mieter:${m.id}`], color: 'violet' })),
     { key: '', label: 'ohne Bezug', n: cObjekt[''] },
-  ], [providers, houses, vendors, portale, verfahrenListe, cObjekt]);
+  ], [providers, houses, vendors, portale, verfahrenListe, mieterListe, cObjekt]);
   const years = [...new Set(docs.map((d) => d.created_at.slice(0, 4)))].sort().reverse();
 
   const grouped = useMemo(() => {
@@ -723,10 +737,11 @@ function StatusDialog({ d, status, onClose, onBuchungAnlegen }: {
 
   return (
     <Dialog open onOpenChange={() => !busy && onClose()}>
-      <DialogContent className={pruefung === 'kontoauszug' ? 'sm:max-w-3xl' : 'sm:max-w-lg'}>
+      <DialogContent className={pruefung === 'kontoauszug' || pruefung === 'nebenkosten' ? 'sm:max-w-3xl' : 'sm:max-w-lg'}>
         <DialogHeader>
           <DialogTitle>
-            {pruefung === 'buchung' ? 'Buchung' : pruefung === 'kontoauszug' ? 'Kontoauszug prüfen' : 'Zahlung'}
+            {pruefung === 'buchung' ? 'Buchung' : pruefung === 'kontoauszug' ? 'Kontoauszug prüfen'
+              : pruefung === 'nebenkosten' ? 'Nebenkostenabrechnung übernehmen' : 'Zahlung'}
           </DialogTitle>
           <DialogDescription className="truncate">{d.file_name}</DialogDescription>
         </DialogHeader>
@@ -854,6 +869,10 @@ function StatusDialog({ d, status, onClose, onBuchungAnlegen }: {
         )}
 
         {pruefung === 'kontoauszug' && <KontoauszugPanel documentId={d.id} fileName={d.file_name} />}
+
+        {pruefung === 'nebenkosten' && (
+          <NebenkostenPanel documentId={d.id} fileName={d.file_name} houseId={d.house_id} nebenkosten={d.nebenkosten} />
+        )}
 
         {pruefung === 'keine' && (
           <p className="text-sm text-muted-foreground">
@@ -1819,6 +1838,11 @@ export function AblageDialog({ types, onClose, preset }: {
     for (const vid of verfahrenIds) {
       if (!zusatz.some((z) => z.art === 'verfahren' && z.id === vid)) zusatz.unshift({ art: 'verfahren', id: vid });
     }
+    // Mieter als 1. Zuordnung (SQL 87): gleich wie Verfahren — Hauptbezug ist
+    // das Haus, der Mieter steht in document_links (entity_id = house_id).
+    if (target === 'mieter' && entityId && !zusatz.some((z) => z.art === 'mieter' && z.id === entityId)) {
+      zusatz.unshift({ art: 'mieter', id: entityId });
+    }
 
     const links = {
       typeId,
@@ -2140,6 +2164,20 @@ export function AblageDialog({ types, onClose, preset }: {
                 hinweis = hinweis ? `${hinweis} ${kHinweis}` : kHinweis;
               }
             }
+            // Nebenkostenabrechnung (SQL 87): nur LESEN und am Dokument speichern.
+            // In utility_costs schreibt erst die Bestaetigung im Status-Fenster.
+            if (type?.pruefung === 'nebenkosten' && /\.pdf$/i.test(file!.name)) {
+              try {
+                const gelesen = leseNebenkostenAbrechnung(await leseDateiText(file!));
+                if (!gelesen) throw new Error('keine Nebenkosten- bzw. Hausgeldabrechnung erkannt');
+                await nebenkostenSpeichern(documentId, gelesen);
+                qc.invalidateQueries({ queryKey: ['documents'] });
+                toast({ title: 'Nebenkostenabrechnung gelesen', description: nebenkostenText(gelesen) });
+              } catch (e: any) {
+                const nHinweis = `Nebenkostenabrechnung nicht gelesen: ${e.message}`;
+                hinweis = hinweis ? `${hinweis} ${nHinweis}` : nHinweis;
+              }
+            }
             // Der Artikelhinweis ersetzt die anderen nicht — beides kann
             // zutreffen ("Rechnung angelegt, Artikel aber nicht uebernommen").
             if (aHinweis) hinweis = hinweis ? `${hinweis} ${aHinweis}` : aHinweis;
@@ -2265,6 +2303,13 @@ export function AblageDialog({ types, onClose, preset }: {
           <p className="rounded-md bg-sky-50 px-3 py-2 text-xs text-sky-900">
             Kontoauszug: Eine Excel- oder CSV-Datei wird nach dem Ablegen gelesen und jede Gutschrift
             mit den Mietzahlungen und Buchungen abgeglichen. Das Ergebnis steht danach in der Liste.
+          </p>
+        )}
+
+        {type?.pruefung === 'nebenkosten' && (
+          <p className="rounded-md bg-sky-50 px-3 py-2 text-xs text-sky-900">
+            Nebenkostenabrechnung: Das PDF wird nach dem Ablegen gelesen. Übernommen in den Tab
+            „Nebenkosten" wird erst, wenn du im Status des Dokuments bestätigst.
           </p>
         )}
 

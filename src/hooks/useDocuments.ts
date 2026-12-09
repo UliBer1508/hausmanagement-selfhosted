@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import type { Pruefung, ProviderRechnung, BuchungInfo, KontoauszugInfo } from '@/lib/documentStatus';
 import type { GeleseneBuchung } from '@/lib/buchungsUnterlage';
+import type { GeleseneNebenkosten } from '@/lib/nebenkostenAbrechnung';
 import { buchungsnummerSchluessel } from '@/lib/pdfText';
 
 /**
@@ -46,6 +47,11 @@ export type LinkTarget =
   // document_links; als 1. Zuordnung gewaehlt, wird das Haus des Verfahrens
   // Hauptbezug und Ablageort, das Verfahren kommt als Zusatzzuordnung dazu.
   | 'verfahren'
+  // seit SQL 87: Mieter eines festvermieteten Objekts. Es gibt keine eigene
+  // Mietertabelle — der Mieter steht in houses.tenant_info. entity_id ist
+  // deshalb die house_id. Wie beim Verfahren: als 1. Zuordnung wird das Haus
+  // Hauptbezug und Ablageort, der Mieter kommt als Zusatzzuordnung dazu.
+  | 'mieter'
   | 'keine';
 
 /** Nur diese Arten haben einen eigenen Ablageort — die uebrigen nicht. */
@@ -368,6 +374,8 @@ export interface DocumentRow {
   ausgelesen: GeleseneBuchung | null;
   /** Gefundene Buchung — nachtraeglich ermittelt (siehe buchungenZuordnen). */
   buchung_info?: BuchungInfo | null;
+  /** SQL 87: aus der WEG-Jahresabrechnung gelesen (Pruefung 'nebenkosten'). */
+  nebenkosten: GeleseneNebenkosten | null;
   /** Kontoauszug: Abgleich je Zeile zusammengezaehlt (SQL 86, kontoauszugZaehlen). */
   konto_info?: KontoauszugInfo | null;
   document_types: { name: string; color: string; pruefung: Pruefung } | null;
@@ -399,7 +407,7 @@ export function useDocuments() {
           onedrive_item_id, onedrive_web_url, onedrive_path, created_at,
           document_type_id, house_id, booking_id, service_task_id,
           linen_order_id, provider_id, vendor_id, portal_id, note,
-          referenz, zahlart, betrag, faellig_am, bezahlt_am, ausgelesen,
+          referenz, zahlart, betrag, faellig_am, bezahlt_am, ausgelesen, nebenkosten,
           laundry_invoice_id, cleaning_invoice_id,
           laundry_invoices:laundry_invoice_id (status, bezahlt_am, faelligkeitsdatum, rechnungsnummer, bruttobetrag),
           cleaning_invoices:cleaning_invoice_id (status, bezahlt_am, faelligkeitsdatum, rechnungsnummer, bruttobetrag),
@@ -597,6 +605,8 @@ async function objektNamen(links: Array<{ entity_type: string; entity_id: string
       (r) => `${datum(r.delivery_date)} · ${r.houses?.name ?? '—'}`),
     laden('verfahren', 'legal_cases', 'id, title, houses:house_id(name)',
       (r) => `${r.houses?.name ?? '—'} · ${r.title}`),
+    laden('mieter', 'houses', 'id, name, tenant_info',
+      (r) => `${r.tenant_info?.tenant_name ?? 'Mieter'} · ${r.name}`),
   ]);
 
   return namen;
@@ -1095,6 +1105,26 @@ export function useEntities(target: LinkTarget, search: string) {
           locationType: 'haus' as LinkTarget,
           locationId: b.house_id,
         }));
+      }
+
+      if (target === 'mieter') {
+        // Mieter = houses.tenant_info der festvermieteten Objekte (SQL 87).
+        const { data, error } = await supabase
+          .from('houses')
+          .select('id, name, tenant_info')
+          .eq('rental_type', 'long_term')
+          .order('name');
+        if (error) throw error;
+        return ((data ?? []) as Array<{ id: string; name: string; tenant_info: { tenant_name?: string } | null }>)
+          .filter((h) => h.tenant_info?.tenant_name)
+          .map((h) => ({
+            id: h.id,
+            label: `${h.tenant_info!.tenant_name} · ${h.name}`,
+            houseId: h.id,
+            // Ein Mieter hat keinen eigenen Ordner — der Ablageort haengt am Haus.
+            locationType: 'haus' as LinkTarget,
+            locationId: h.id,
+          }));
       }
 
       if (target === 'verfahren') {
