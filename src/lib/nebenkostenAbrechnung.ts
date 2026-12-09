@@ -35,10 +35,13 @@
  * Betrag nur in einer Spalte und die Spalte ist im Text nicht erkennbar.
  * Kalt- und Warmwasser sind darin enthalten.
  *
- * Nicht gelesen: das Blatt des Tiefgaragen-Stellplatzes (Bruchteilseigentum)
- * — dessen Überschriften sind im PDF als Einzelglyphen gesetzt und im Text
- * nicht lesbar. Ein Stellplatz gehört nur dann in die Nebenkosten, wenn er
- * mitvermietet ist; das bleibt Handeingabe.
+ * STELLPLATZ (seit 09.12.2026): Das Blatt des Tiefgaragen-Stellplatzes
+ * (Bruchteilseigentum, „Ihr Bruchteilsanteil lt. GB 1/22") wird mitgelesen.
+ * Seine Überschriften sind im PDF ohne Zeichentabelle gesetzt und kommen als
+ * Steuerzeichen an — erkannt wird das Blatt deshalb am Bruchteilsanteil, die
+ * Positionen an ihrem Schlüssel („6/132-stel"), das Ende an der Summenzeile
+ * (Beträge hinter unlesbarem Text). Anlass: Der Stellplatz ist an den Mieter
+ * der Winthirstraße mitvermietet; seine 153,76 € fehlten zuerst.
  */
 
 export type NebenkostenArt = 'abrechnung' | 'wirtschaftsplan' | 'unbekannt';
@@ -85,6 +88,15 @@ export interface Uebernahme {
   zeilen: Array<{ name: string; kategorie_id: string; betrag: number }>;
 }
 
+/** Umlagefähige Kosten eines mitabgerechneten Stellplatzes (Bruchteilseigentum). */
+export interface StellplatzKosten {
+  /** „1/22" laut Grundbuch. */
+  bruchteil: string | null;
+  positionen: NebenkostenPosition[];
+  /** Summenzeile der umlagefähigen Kosten, Spalte Ihr Anteil. */
+  summe: number | null;
+}
+
 /** Inhalt von documents.nebenkosten (jsonb, SQL 87). */
 export interface GeleseneNebenkosten {
   version: 1;
@@ -99,6 +111,8 @@ export interface GeleseneNebenkosten {
   co2_vermieter: number | null;
   /** Heizung / Warmwasser / Kaltwasser einzeln (fehlt bei älteren Lesungen). */
   heizkosten_aufteilung?: HeizkostenAufteilung | null;
+  /** Blatt eines Tiefgaragen-Stellplatzes (fehlt bei älteren Lesungen). */
+  stellplatz?: StellplatzKosten | null;
   /** Hausgeld-Ergebnis des Eigentümers (negativ = Nachzahlung). */
   ergebnis: number | null;
   gelesen_am: string;
@@ -174,6 +188,7 @@ export function leseNebenkostenAbrechnung(text: string, heute = new Date()): Gel
 
   if (positionen.length === 0 && !heiz) return null;
   const aufteilung = heiz ? leseHeizkostenAufteilung(zeilen) : null;
+  const stellplatz = leseStellplatz(zeilen);
 
   return {
     version: 1,
@@ -184,6 +199,7 @@ export function leseNebenkostenAbrechnung(text: string, heute = new Date()): Gel
     heizkosten: heiz ? zahl(heiz[1]) : null,
     co2_vermieter: co2 ? zahl(co2[1]) : null,
     heizkosten_aufteilung: aufteilung,
+    stellplatz,
     ergebnis,
     gelesen_am: heute.toISOString(),
     uebernahme: null,
@@ -260,6 +276,33 @@ export function leseHeizkostenAufteilung(zeilen: string[]): HeizkostenAufteilung
   return a;
 }
 
+/**
+ * Blatt des Tiefgaragen-Stellplatzes: Positionen ab „Ihr Bruchteilsanteil"
+ * bis zur ersten Summenzeile (deren Text ist unlesbar, siehe Dateikopf).
+ */
+export function leseStellplatz(zeilen: string[]): StellplatzKosten | null {
+  const start = zeilen.findIndex((z) => /Bruchteilsanteil/.test(z));
+  if (start < 0) return null;
+  const bruchteil = zeilen[start].match(/GB\s*(\d+\s*\/\s*\d+)/)?.[1]?.replace(/\s/g, '') ?? null;
+  const positionen: NebenkostenPosition[] = [];
+  let summe: number | null = null;
+  for (const z of zeilen.slice(start + 1)) {
+    const m = z.match(ZWEI_BETRAEGE);
+    if (!m) continue;
+    const vorne = m[1].trim();
+    // eslint-disable-next-line no-control-regex -- unlesbare Überschrift = Steuerzeichen
+    if (!vorne || /[\u0000-\u0008]/.test(vorne)) {
+      if (positionen.length > 0) { summe = zahl(m[4]); break; }
+      continue;
+    }
+    const { name, schluessel } = trenneNameSchluessel(vorne);
+    if (!schluessel) continue;
+    positionen.push({ name, schluessel, gesamt: zahl(m[2]), anteil: zahl(m[4]) });
+  }
+  if (positionen.length === 0) return null;
+  return { bruchteil, positionen, summe };
+}
+
 /** Summe eines Teils (Grund + Verbrauch). */
 export const teilSumme = (t: HeizkostenTeil) => Math.round((t.grundkosten + t.verbrauchskosten) * 100) / 100;
 
@@ -300,6 +343,7 @@ const STICHWORTE: Array<[RegExp, string[]]> = [
   [/garten/i, ['Gartenpflege']],
   [/dach|rinne/i, ['Wartung Dach', 'Dachrinnenreinigung']],
   [/\brwa\b|rauchabzug/i, ['Wartung RWA']],
+  [/stellplatz/i, ['Stellplatz Tiefgarage']],
   [/parkautomat/i, ['Parkautomat']],
   [/garage|\btg\b/i, ['Betriebskosten Garage']],
   [/legionell|trinkwasserbeprobung/i, ['Trinkwasserbeprobung auf Legionellen']],
@@ -390,6 +434,20 @@ export function bildeZeilen(
       uebernehmen: p.anteil !== 0 && !!kategorie_id,
     };
   });
+  // Stellplatz als EINE Zeile (Summe des Blatts), Aufschlüsselung in der Notiz.
+  if (n.stellplatz) {
+    const sp = n.stellplatz;
+    const betrag = sp.summe ?? Math.round(sp.positionen.reduce((s, p) => s + p.anteil, 0) * 100) / 100;
+    const name = `Tiefgaragen-Stellplatz${sp.bruchteil ? ` (Anteil ${sp.bruchteil})` : ''}`;
+    const kategorie_id = frueher[norm(name)] ?? schlageKategorieVor('Stellplatz', kategorien, vomHausGenutzt, frueher);
+    const eur2 = (x: number) => x.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    out.push({
+      key: 'tg', name, betrag, kategorie_id,
+      uebernehmen: betrag !== 0 && !!kategorie_id,
+      notiz: 'nur bei mitvermietetem Stellplatz · ' + sp.positionen.filter((p) => p.anteil !== 0)
+        .map((p) => `${p.name} ${eur2(p.anteil)} €`).join(', '),
+    });
+  }
   if (n.heizkosten == null) return out;
 
   const eur = (x: number) => x.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });

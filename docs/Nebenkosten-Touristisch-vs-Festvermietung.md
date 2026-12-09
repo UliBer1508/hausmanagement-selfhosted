@@ -132,7 +132,10 @@ Regeln:
 - **Kabel** ist seit 01.07.2024 nicht mehr umlagefähig und steht bei der
   Hausverwaltung unter „nicht umlagefähig" — wird nicht gelesen.
 - Positionen mit 0,00 (z. B. Wartung Parkautomat) sind vorab abgewählt.
-- Nicht gelesen: das Blatt eines TG-Stellplatzes (Bruchteilseigentum).
+- **Stellplatz** (Blatt Bruchteilseigentum, z. B. TG-Stellplatz 1/22) wird mitgelesen und als eine
+  Zeile „Tiefgaragen-Stellplatz" angeboten — nur übernehmen, wenn er mitvermietet ist (Winthirstraße: ja).
+- **Prüfkommentar** beim Erstellen der Abrechnung (SQL 88): fasst alle Prüfpunkte zusammen und
+  warnt u. a., wenn ein gelesener Stellplatz oder eine Position mit Betrag nicht abgerechnet ist.
 - Belegt nur am Layout der Haus-Treu-Süd GmbH (Winthirstraße). Andere
   Hausverwaltungen: erst mit einem echten Beispiel erweitern.
 

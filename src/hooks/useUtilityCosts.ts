@@ -97,6 +97,8 @@ export interface UtilityStatement {
   status: 'draft' | 'final' | 'sent';
   generated_at: string;
   sent_at: string | null;
+  /** SQL 88: Prüfkommentar beim Erstellen (lib/nebenkostenPruefung.ts). */
+  kommentar?: string | null;
 }
 
 export interface CostBreakdownItem {
@@ -432,12 +434,15 @@ export const useGenerateStatement = () => {
       costs,
       settings,
       prepayments,
+      kommentar,
     }: {
       houseId: string;
       year: number;
       costs: UtilityCost[];
       settings: UtilitySettings;
       prepayments: number;
+      /** SQL 88: Prüfkommentar, wird mit der Abrechnung gespeichert. */
+      kommentar?: string | null;
     }) => {
       // Calculate breakdown
       const breakdown: CostBreakdownItem[] = costs.map((cost) => {
@@ -467,6 +472,7 @@ export const useGenerateStatement = () => {
         result,
         cost_breakdown: breakdown,
         status: 'draft' as const,
+        kommentar: kommentar ?? null,
       };
 
       const { data, error } = await supabase

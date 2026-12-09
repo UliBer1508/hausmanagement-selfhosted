@@ -64,7 +64,16 @@ Verteilung der Kosten Ihre Abrechnung
 Ihre Gesamtkosten 3.384,95 EUR
 In Ihren Gesamtkosten enthalten: CO2-Emission 4.224 kg, CO2-Kostenanteil Vermieter 27,65 Euro* | Mieter 248,84 Euro
 Haushaltsnahe Dienstleistungen
-Müllentsorgung 26,552/1.000stel-MEA Ges 3.931,53 - 104,39 -`;
+Müllentsorgung 26,552/1.000stel-MEA Ges 3.931,53 - 104,39 -
+Uli BerresheimIhr Bruchteilsanteil lt. GB1/22
+Weidmannstr. 52enspricht für Kostenverteilung6/132
+\u00008\u0000P\u0000O\u0000D\u0000J\u0000H
+Müllgebühren 6/132-stel 243,64 - 11,07 -
+Trinkwasserbeprobung auf Legionellen 6/132-stel 0,00 - 0,00 -
+Wartung Parkautomat 6/132-stel 1.629,56 - 74,07 -
+Betriebskosten Garage 6/132-stel 12,83 - 0,58 -
+\u00006\u0000X\u0000P\u0000P\u0000H 3.382,75 - 85,72 -
+Erhaltungsaufwand 6/132-stel 482,20 - 21,92 -`;
 
 const KAT = [
   { id: 'muell', name: 'Müllabfuhr' }, { id: 'entw', name: 'Entwässerung' },
@@ -117,6 +126,18 @@ describe('leseNebenkostenAbrechnung', () => {
   it('Aufschlüsselung entfällt, wenn die Summe nicht passt', () => {
     const falsch = leseNebenkostenAbrechnung(ABRECHNUNG.replace('Ihre Gesamtkosten 3.384,95', 'Ihre Gesamtkosten 3.384,96'));
     expect(falsch?.heizkosten_aufteilung).toBeNull();
+  });
+
+  it('Stellplatz-Blatt: Bruchteil, Positionen bis zur unlesbaren Summenzeile', () => {
+    expect(n.stellplatz?.bruchteil).toBe('1/22');
+    expect(n.stellplatz?.summe).toBe(85.72);
+    expect(n.stellplatz?.positionen.map((x) => x.name)).toEqual([
+      'Müllgebühren', 'Trinkwasserbeprobung auf Legionellen', 'Wartung Parkautomat', 'Betriebskosten Garage',
+    ]);
+    const z = bildeZeilen(n, [...KAT, { id: 'tg', name: 'Stellplatz Tiefgarage' }], [], {}, true);
+    expect(z.find((x) => x.key === 'tg')).toMatchObject({
+      name: 'Tiefgaragen-Stellplatz (Anteil 1/22)', betrag: 85.72, kategorie_id: 'tg', uebernehmen: true,
+    });
   });
 
   it('Wirtschaftsplan wird als solcher erkannt', () => {

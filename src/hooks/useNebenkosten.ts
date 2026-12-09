@@ -43,6 +43,30 @@ export function useSaveNebenkosten() {
   });
 }
 
+/**
+ * Gelesene WEG-Abrechnungen eines Objekts — für den Prüfkommentar der
+ * Nebenkostenabrechnung (SQL 88). Objekt = 1. Zuordnung oder das Objekt der
+ * Übernahme.
+ */
+export function useNebenkostenBelege(houseId: string | null) {
+  return useQuery({
+    queryKey: ['documents', 'nebenkosten-belege', houseId],
+    enabled: !!houseId,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('documents')
+        .select('id, file_name, house_id, nebenkosten, created_at')
+        .not('nebenkosten', 'is', null)
+        .order('created_at', { ascending: false })
+        .limit(200);
+      if (error) throw error;
+      return ((data ?? []) as unknown as Array<{ id: string; file_name: string; house_id: string | null; nebenkosten: GeleseneNebenkosten }>)
+        .filter((d) => (d.nebenkosten.uebernahme?.house_id ?? d.house_id) === houseId)
+        .map((d) => ({ file_name: d.file_name, n: d.nebenkosten }));
+    },
+  });
+}
+
 export interface NebenkostenHaus { id: string; name: string; rental_type: string | null; }
 
 /** Objekte für die Auswahl (Festvermietung zuerst). */
