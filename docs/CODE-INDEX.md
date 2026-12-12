@@ -1253,6 +1253,20 @@ Gespeichert wird nur über das Formular (`useBookings`). Ältere Unterlagen ohne
 `ausgelesen`: PDF vom PC wählen, wird lokal gelesen. Ohne Nummerntreffer gleicht
 `buchungenZuordnen` über Gastname + Anreisetag ab → „vermutlich erfasst".
 
+**Fehlende Angaben in vorhandene Buchung nachtragen (NEU 12.12.2026):** Findet
+„Dokument lesen" die Buchung (Nummer oder Gast + Anreise), plant
+`planeNachtrag` (lib/buchungsUnterlage.ts), welche LEEREN Felder aus der Unterlage
+gefüllt werden: `external_booking_id`, `platform`, `booking_amount`,
+`number_of_guests`. Vorhandene Werte werden nie überschrieben, Unterschiede nur
+gemeldet. Anzeige im Lese-Kasten des `AblageDialog`; geschrieben wird nach dem
+Ablegen (`buchungNachtragen` in `submit`, auch beim Verknüpfen einer OneDrive-Datei),
+nur wenn die Buchung noch als Zuordnung gewählt ist. Für schon abgelegte Unterlagen:
+Knopf „Fehlende Angaben in die Buchung übernehmen" im `StatusDialog`. Schreibweg:
+`useBuchungErgaenzen` (useDocuments.ts) → `useUpdateBooking`, mit Gegenprobe.
+Gastvergleich jetzt `gleicherGast` — Reihenfolge der Namensteile egal (Belvilla
+schreibt „Hartmann Michael"), in `dokumentLesen` UND `buchungenZuordnen`.
+Tests: `src/test/buchungsUnterlage.test.ts`.
+
 **Nebenkostenabrechnung lesen (NEU 09.12.2026, SQL 87):** Prüfart `nebenkosten`.
 - `lib/nebenkostenAbrechnung.ts` — reine Logik: `leseNebenkostenAbrechnung` (WEG-Jahresabrechnung:
   umlagefähige Positionen, Spalte „Ihr Anteil"; Heizkosten = „Ihre Gesamtkosten" der beigefügten

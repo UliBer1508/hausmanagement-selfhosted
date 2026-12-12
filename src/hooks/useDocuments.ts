@@ -1,7 +1,8 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import type { Pruefung, ProviderRechnung, BuchungInfo, KontoauszugInfo } from '@/lib/documentStatus';
-import type { GeleseneBuchung } from '@/lib/buchungsUnterlage';
+import { gleicherGast, planeNachtrag, type GeleseneBuchung, type Nachtrag } from '@/lib/buchungsUnterlage';
+import { useUpdateBooking } from '@/hooks/useBookings';
 import type { GeleseneNebenkosten } from '@/lib/nebenkostenAbrechnung';
 import { buchungsnummerSchluessel } from '@/lib/pdfText';
 
@@ -507,7 +508,6 @@ async function buchungenZuordnen(zeilen: DocumentRow[]): Promise<DocumentRow[]> 
   type B = { id: string; check_in: string; external_booking_id: string | null; guests: { name: string } | null };
   const info = (b: B, ueber: BuchungInfo['ueber']): BuchungInfo =>
     ({ id: b.id, check_in: b.check_in, gast: b.guests?.name ?? null, ueber });
-  const norm = (s?: string | null) => (s ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
   const kandidatenAnreise = (perAnreise.data ?? []) as unknown as B[];
   const nachId = new Map(((perId.data ?? []) as unknown as B[]).map((b) => [b.id, b]));
   const nachNummer = new Map<string, B>();
@@ -530,10 +530,61 @@ async function buchungenZuordnen(zeilen: DocumentRow[]): Promise<DocumentRow[]> 
     const a = z.ausgelesen;
     if (a?.gast && a.anreise) {
       const treffer = kandidatenAnreise.filter((b) =>
-        b.check_in.slice(0, 10) === a.anreise && norm(b.guests?.name) === norm(a.gast));
+        // Reihenfolge der Namensteile egal: „Hartmann Michael" = „Michael Hartmann".
+        b.check_in.slice(0, 10) === a.anreise && gleicherGast(b.guests?.name, a.gast));
       if (treffer.length === 1) return { ...z, buchung_info: info(treffer[0], 'name') };
     }
     return { ...z, buchung_info: null };
+  });
+}
+
+/**
+ * Fehlende Angaben aus einer Buchungsunterlage in die VORHANDENE Buchung
+ * nachtragen (12.12.2026).
+ *
+ * Anlass: Uli legt eine Belvilla-Buchung von Hand an, ohne Buchungsnummer.
+ * Danach legt er die Belvilla-Unterlage ab. Bisher hiess es dort „nicht im
+ * System", obwohl die Buchung da war, und die Nummer musste er selbst
+ * nachtippen.
+ *
+ * Ablauf: Die Buchung wird FRISCH gelesen (nicht aus dem Stand beim Lesen
+ * des Dokuments), geplant wird mit planeNachtrag(): nur leere Felder werden
+ * gefuellt, nichts ueberschrieben. Geschrieben wird ueber useUpdateBooking
+ * (AGENTS.md: Schreibzugriffe auf bookings ueber useBookings). Danach wird
+ * geprueft, ob die Werte wirklich in der Buchung stehen — sonst Fehler
+ * statt Erfolgsmeldung.
+ */
+export function useBuchungErgaenzen() {
+  const update = useUpdateBooking();
+  const qc = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (input: {
+      bookingId: string; unterlage: GeleseneBuchung; platformKey?: string | null;
+    }): Promise<Nachtrag> => {
+      const { data: b, error } = await supabase
+        .from('bookings')
+        .select('id, external_booking_id, platform, booking_amount, number_of_guests')
+        .eq('id', input.bookingId)
+        .maybeSingle();
+      if (error) throw error;
+      if (!b) throw new Error('Die Buchung wurde nicht gefunden.');
+
+      const plan = planeNachtrag(b, input.unterlage, input.platformKey);
+      if (Object.keys(plan.patch).length === 0) return plan;
+
+      const neu = (await update.mutateAsync({ id: input.bookingId, ...plan.patch })) as unknown as Record<string, unknown>;
+      // Gegenprobe: steht jetzt wirklich drin, was eingetragen werden sollte?
+      const fehlt = Object.entries(plan.patch).filter(([feld, wert]) =>
+        String(neu?.[feld] ?? '') !== String(wert) && Number(neu?.[feld]) !== Number(wert));
+      if (fehlt.length > 0) {
+        throw new Error(`Buchung nicht vollständig ergänzt: ${fehlt.map(([f]) => f).join(', ')} fehlt weiterhin.`);
+      }
+      return plan;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['documents'] });
+    },
   });
 }
 
@@ -916,16 +967,52 @@ export async function putInChunks(uploadUrl: string, file: File, onProgress?: (p
   let start = 0;
   let last: any = null;
 
+  /*
+   * Verbindungsabbruch (12.12.2026): fetch wirft dann nur „Failed to fetch",
+   * ohne Status. Das stand bisher roh im Dialog. Jetzt: bis zu 3 neue
+   * Versuche mit Pause. Vor jedem Versuch fragt die App bei Microsoft nach,
+   * ab welchem Byte die Datei noch fehlt (nextExpectedRanges), damit kein
+   * Block doppelt oder gar nicht ankommt.
+   */
+  const VERSUCHE = 3;
+  const fortsetzenAb = async (fallback: number): Promise<number> => {
+    try {
+      const st = await fetch(uploadUrl);
+      if (!st.ok) return fallback;
+      const j = await st.json();
+      const ab = Number(String(j?.nextExpectedRanges?.[0] ?? '').split('-')[0]);
+      return Number.isFinite(ab) ? ab : fallback;
+    } catch {
+      return fallback;
+    }
+  };
+
   while (start < file.size) {
     const end = Math.min(start + CHUNK, file.size);
-    const res = await fetch(uploadUrl, {
-      method: 'PUT',
-      headers: {
-        'Content-Length': String(end - start),
-        'Content-Range': `bytes ${start}-${end - 1}/${file.size}`,
-      },
-      body: file.slice(start, end),
-    });
+    let res: Response | null = null;
+    for (let versuch = 1; versuch <= VERSUCHE + 1; versuch++) {
+      try {
+        res = await fetch(uploadUrl, {
+          method: 'PUT',
+          headers: { 'Content-Range': `bytes ${start}-${end - 1}/${file.size}` },
+          body: file.slice(start, end),
+        });
+        break;
+      } catch (e) {
+        console.error(`[Upload] Verbindung zu OneDrive abgebrochen (Versuch ${versuch}):`, e);
+        if (versuch > VERSUCHE) {
+          throw new Error(
+            'Die Verbindung zu Microsoft OneDrive ist beim Hochladen abgebrochen (auch nach 3 neuen Versuchen). '
+            + 'Bitte Internetverbindung, VPN oder Werbeblocker prüfen und erneut hochladen.',
+          );
+        }
+        await new Promise((r) => setTimeout(r, 1500 * versuch));
+        const ab = await fortsetzenAb(start);
+        if (ab !== start) { start = ab; break; }
+      }
+    }
+    // Microsoft hatte den Block schon: mit dem naechsten fehlenden Byte weiter.
+    if (!res) continue;
 
     if (!res.ok && res.status !== 202) {
       throw new Error(`Upload fehlgeschlagen bei Byte ${start}: ${res.status} ${res.statusText}`);
