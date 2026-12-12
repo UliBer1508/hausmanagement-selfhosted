@@ -116,12 +116,12 @@ export const usePropertyStatus = () =>
           .neq('status', 'cancelled')
           .gte('check_in', `${today.getFullYear()}-01-01`)
           .lt('check_in', `${today.getFullYear() + 1}-01-01`),
-        // Buchungen, die ins laufende Jahr reichen, MIT Stornos — Regel der
-        // Buchungsübersicht (Abreisejahr), Übersicht „Vermietung" 12.12.2026
+        // Buchungen, die ins laufende Jahr reichen ODER im Jahr bezahlt wurden, MIT
+        // Stornos — Regel der Buchungsübersicht (Abreisejahr) + Eingang nach
+        // paid_at (SQL 89), Übersicht „Vermietung" 12.12.2026
         table('bookings')
-          .select('house_id, check_in, check_out, booking_amount, status')
-          .gte('check_out', `${today.getFullYear()}-01-01`)
-          .lt('check_in', `${today.getFullYear() + 1}-01-01`),
+          .select('house_id, check_in, check_out, booking_amount, status, paid_at')
+          .or(`and(check_out.gte.${today.getFullYear()}-01-01,check_in.lt.${today.getFullYear() + 1}-01-01),paid_at.gte.${today.getFullYear()}-01-01`),
       ]);
       const failed = results.find(r => r.error);
       if (failed?.error) throw failed.error;
