@@ -2394,7 +2394,7 @@ export function AblageDialog({ types, onClose, preset }: {
 
   return (
     <Dialog open onOpenChange={() => !busy && onClose()}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[92vh] overflow-y-auto overflow-x-hidden sm:max-w-2xl [&>*]:min-w-0">
         <DialogHeader>
           <DialogTitle>Dokument ablegen</DialogTitle>
           <DialogDescription>Typ und Zuordnung sind frei wählbar.</DialogDescription>
@@ -2924,7 +2924,7 @@ export function AblageDialog({ types, onClose, preset }: {
 
         {err && <p className="text-sm text-destructive">{err}</p>}
 
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-wrap justify-end gap-2">
           <Button variant="outline" onClick={onClose} disabled={busy}>Abbrechen</Button>
           {source === 'pc' && warteschlange.length > 0 && !alleHochladen && (
             <Button variant="outline" onClick={submit} disabled={busy}>
@@ -2966,8 +2966,8 @@ function ZuordnungZeile({
   const { data: objekte = [], isFetching } = useEntities(art, suche);
 
   return (
-    <div className="mb-3 grid gap-3 sm:grid-cols-[190px_1fr]">
-      <div>
+    <div className="mb-3 grid gap-3 sm:grid-cols-[190px_minmax(0,1fr)]">
+      <div className="min-w-0">
         <Label>
           {nummer}. Zuordnung
           {nummer > 1 && <span className="ml-1 font-normal text-muted-foreground">optional</span>}
@@ -2980,7 +2980,7 @@ function ZuordnungZeile({
         </Select>
       </div>
 
-      <div>
+      <div className="min-w-0">
         <Label>Objekt</Label>
         {art === 'keine' ? (
           <Input disabled value="—" />
