@@ -346,6 +346,22 @@ Tag, bis zu dem Mieten angelegt werden (`generate-tenant-payments`, Soll in `Ten
 „Mietende … · Verbleib bis …, wenn …". Pflege im Haus-Dialog (`EditHouseDialog`); der Dialog behält beim
 Speichern jetzt alle übrigen `tenant_info`-Felder (vorher gingen unbekannte Felder verloren).
 
+**Erweiterung „Vermietung" (12.12.2026, Uli-Auftrag: Überblick über ALLE Einkünfte aus Vermietung):**
+gleiche Datei `Dashboard/LongTermRentalOverview.tsx` (kein Doppelgänger), Überschrift jetzt
+„Vermietung · N Objekte", Checkbox „Vermietung anzeigen" (Key `overview-show-long-term` unverändert).
+Summenleiste in drei Zeilen: **Fest** (wie bisher) · **Touristisch** (nur `rental_type = 'tourist'`:
+Buchungen, nächste Anreise, Auszahlungen, belegte Nächte/Belegung, kommende Anreisen) · **Gesamt**
+(ein-/ausklappbar, Standard zu, gemerkt in `localStorage` `overview-show-rental-total`): Miete Jahr +
+ALLE Buchungs-Auszahlungen des Jahres, auch von inzwischen festvermieteten Objekten („vor Umstellung",
+Venediger Chalet 2026) — fällt im Folgejahr von selbst weg; dazu Offen (Mietrückstand) und Anteil fest/Buchungen.
+Karten: eine je Objekt, fest UND touristisch, Reihenfolge nach Name. Touristische Karte: Belegt/Touristisch,
+aktueller Gast, Ø pro Nacht (`payoutYear / nightsYear`), Jahr-Auszahlung, Buchungen, Belegungsbalken,
+nächste Anreise, Link Tab „Buchungen". **Keine neue Rechnung:** Buchungskennzahlen aus
+`lib/propertyFigures.ts` (`bookingsYear`, `nightsYear`, `payoutYear`, `occupancyYear` — Anreise im Jahr,
+ohne Stornos, Auszahlung des Portals), Belegung aus `usePropertyStatus` (`currentBooking`, `nextBooking`,
+`upcomingBookings`). Achtung: die Buchungsübersicht (`Bookings/BookingOverviewFixed.tsx`) ordnet nach
+**Abreise**jahr und zählt nur abgeschlossene — Summen können daher leicht abweichen.
+
 ---
 
 ## 5. Modul „Buchungen" (Tab 📅)
