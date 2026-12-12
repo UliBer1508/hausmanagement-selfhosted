@@ -18,14 +18,15 @@ import { supabase } from '@/integrations/supabase/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import CreateBookingDialog, { type BookingPrefillData } from '@/components/Bookings/CreateBookingDialog';
 import {
-  leseBuchungsUnterlage, notizAusUnterlage, type GeleseneBuchung,
+  leseBuchungsUnterlage, notizAusUnterlage, gleicherGast, planeNachtrag,
+  type GeleseneBuchung, type Nachtrag,
 } from '@/lib/buchungsUnterlage';
 import DocumentSettings from '@/components/Documents/DocumentSettings';
 import {
   onedrive, bezugLabel, useOneDriveStatus, useDocumentTypes, useDocuments,
   useUploadDocument, useLinkExisting, useRemoveDocument, useEntities,
   useLocations, useSaveLocation, useVendors, useUpdateDocumentNote, useUpdateDocumentType, useBookingPortals,
-  useSetDocumentPaid, useSaveDocumentDetails, useSaveAusgelesen,
+  useSetDocumentPaid, useSaveDocumentDetails, useSaveAusgelesen, useBuchungErgaenzen,
   type DocumentType, type LinkTarget, type OneDriveFolder, type OneDriveFile,
   type EntityOption, type DocumentRow, type Zahlart,
 } from '@/hooks/useDocuments';
@@ -757,6 +758,25 @@ function StatusDialog({ d, status, onClose, onTyp, onBuchungAnlegen }: {
     }
   };
   const saveDetails = useSaveDocumentDetails();
+  const buchungErgaenzen = useBuchungErgaenzen();
+  /** Unterlage schon abgelegt, Buchung gefunden: fehlende Angaben nachtragen (12.12.2026). */
+  const ergaenzen = () => {
+    if (!d.ausgelesen || !d.buchung_info) return;
+    buchungErgaenzen.mutate({ bookingId: d.buchung_info.id, unterlage: d.ausgelesen }, {
+      onSuccess: (plan) => {
+        toast({
+          title: plan.ergaenzt.length > 0 ? 'Buchung ergänzt' : 'Nichts nachzutragen',
+          description: [
+            plan.ergaenzt.length > 0 ? plan.ergaenzt.join(' · ') : 'In der Buchung fehlt keine Angabe aus der Unterlage.',
+            plan.abweichungen.length > 0 ? `Abweichend (nicht geändert): ${plan.abweichungen.join(' · ')}` : null,
+          ].filter(Boolean).join(' — '),
+          variant: plan.abweichungen.length > 0 ? 'destructive' : undefined,
+        });
+        onClose();
+      },
+      onError: (e) => toast({ title: 'Buchung nicht ergänzt', description: (e as Error).message, variant: 'destructive' }),
+    });
+  };
   const rechnung = d.laundry_invoices ?? d.cleaning_invoices ?? null;
   const pruefung = d.document_types?.pruefung ?? 'keine';
 
@@ -768,7 +788,7 @@ function StatusDialog({ d, status, onClose, onTyp, onBuchungAnlegen }: {
     (rechnung ? rechnung.bezahlt_am : d.bezahlt_am) ?? heuteIso(),
   );
   const istBezahlt = status?.zustand === 'bezahlt';
-  const busy = setPaid.isPending || saveDetails.isPending;
+  const busy = setPaid.isPending || saveDetails.isPending || buchungErgaenzen.isPending;
 
   const fehler = (e: Error) => toast({ title: 'Fehler', description: e.message, variant: 'destructive' });
 
@@ -827,6 +847,20 @@ function StatusDialog({ d, status, onClose, onTyp, onBuchungAnlegen }: {
               <Button variant="outline" onClick={onClose} disabled={busy}>Abbrechen</Button>
               <Button variant="outline" onClick={angabenSpeichern} disabled={busy}>Nummer speichern</Button>
             </div>
+
+            {/* Buchung gefunden: fehlende Angaben aus der Unterlage nachtragen (12.12.2026) */}
+            {d.ausgelesen && d.buchung_info && (
+              <div className="space-y-2 border-t pt-3">
+                <p className="text-xs text-muted-foreground">
+                  Buchung {fmtDate(d.buchung_info.check_in)} · {d.buchung_info.gast ?? 'ohne Gast'}. Leere Felder
+                  (Buchungsnummer, Portal, Betrag, Gäste) werden aus der Unterlage gefüllt, vorhandene Werte bleiben.
+                </p>
+                <Button variant="outline" onClick={ergaenzen} disabled={busy}>
+                  {buchungErgaenzen.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />}
+                  Fehlende Angaben in die Buchung übernehmen
+                </Button>
+              </div>
+            )}
 
             {/* Buchung fehlt: anlegen, vorausgefuellt aus der Unterlage */}
             {status?.zustand === 'fehlt' && (
@@ -1138,6 +1172,9 @@ export function AblageDialog({ types, onClose, preset }: {
   const [faellig, setFaellig] = useState('');
   // SQL 63: aus einer Buchungsunterlage gelesene Buchungsdaten.
   const [ausgelesen, setAusgelesen] = useState<GeleseneBuchung | null>(null);
+  // 12.12.2026: Buchung gefunden, aber Angaben fehlen dort -> beim Ablegen nachtragen.
+  const [nachtrag, setNachtrag] = useState<{ bookingId: string; plan: Nachtrag; platformKey: string | null } | null>(null);
+  const buchungErgaenzen = useBuchungErgaenzen();
 
   const [folder, setFolder] = useState<{ id: string; path: string } | null>(null);
   const [folderTouched, setFolderTouched] = useState(false);
@@ -1417,6 +1454,7 @@ export function AblageDialog({ types, onClose, preset }: {
     setRechnungHinweis(null);
     setReinigungHinweis(null);
     setReinigung(null);
+    setNachtrag(null);
 
     try {
       const text = await leseDateiText(file);
@@ -1470,18 +1508,24 @@ export function AblageDialog({ types, onClose, preset }: {
       const belegHaeuser: Array<{ art: LinkTarget; treffer: Treffer }> = [];
       let buchung: { art: LinkTarget; treffer: Treffer } | null = null;
       let buchungsNummer: string | null = null;
+      // Stand der gefundenen Buchung — fuer den Nachtrag fehlender Angaben (12.12.2026).
+      type GefundeneBuchung = {
+        id: string; external_booking_id: string | null; house_id: string; check_in: string;
+        platform: string | null; booking_amount: number | null; number_of_guests: number | null;
+        guests: { name: string } | null;
+      };
+      let buchungStand: GefundeneBuchung | null = null;
+      let portalKeyGefunden: string | null = null;
       try {
         const { data: mitNummer, error: nErr } = await supabase
           .from('bookings')
-          .select('id, external_booking_id, house_id, check_in, guests!bookings_guest_id_fkey(name)')
+          .select('id, external_booking_id, house_id, check_in, platform, booking_amount, number_of_guests, guests!bookings_guest_id_fkey(name)')
           .not('external_booking_id', 'is', null)
           .limit(5000);
         if (nErr) throw nErr;
-        const b = findeBuchungsnummer(text, (mitNummer ?? []) as unknown as Array<{
-          id: string; external_booking_id: string | null; house_id: string;
-          check_in: string; guests: { name: string } | null;
-        }>);
+        const b = findeBuchungsnummer(text, (mitNummer ?? []) as unknown as GefundeneBuchung[]);
         if (b) {
+          buchungStand = b;
           buchungsNummer = b.external_booking_id;
           buchung = {
             art: 'buchung',
@@ -1513,18 +1557,18 @@ export function AblageDialog({ types, onClose, preset }: {
         if (u) {
           const { data: amTag, error: tErr } = await supabase
             .from('bookings')
-            .select('id, house_id, check_in, external_booking_id, guests!bookings_guest_id_fkey(name)')
+            .select('id, house_id, check_in, external_booking_id, platform, booking_amount, number_of_guests, guests!bookings_guest_id_fkey(name)')
             .gte('check_in', u.anreise)
             .lte('check_in', `${u.anreise}T23:59:59`)
             .neq('status', 'cancelled');
           if (tErr) throw tErr;
-          const norm = (s?: string | null) => (s ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
-          const passend = ((amTag ?? []) as unknown as Array<{
-            id: string; house_id: string; check_in: string; external_booking_id: string | null;
-            guests: { name: string } | null;
-          }>).filter((x) => norm(x.guests?.name) === norm(u.gast));
+          // Reihenfolge der Namensteile egal (12.12.2026): Belvilla schreibt
+          // „Hartmann Michael", die Buchung „Michael Hartmann".
+          const passend = ((amTag ?? []) as unknown as GefundeneBuchung[])
+            .filter((x) => gleicherGast(x.guests?.name, u.gast));
           if (passend.length === 1) {
             const b = passend[0];
+            buchungStand = b;
             buchung = {
               art: 'buchung',
               treffer: {
@@ -1549,6 +1593,7 @@ export function AblageDialog({ types, onClose, preset }: {
 
         const portal = absender.find((x) => x.art === 'portal');
         const portalKey = portal ? portale.find((p) => p.id === portal.treffer.id)?.key : undefined;
+        portalKeyGefunden = portalKey ?? null;
         if (!buchung && portal && portalKey) {
           const { data: aufPortal, error: pErr } = await supabase
             .from('bookings')
@@ -1591,6 +1636,15 @@ export function AblageDialog({ types, onClose, preset }: {
       // Buchungsunterlage (bisher Belvilla): Daten fuer „Buchung anlegen" merken.
       const unterlage = leseBuchungsUnterlage(text);
       setAusgelesen(unterlage);
+      // Buchung da, aber Angaben fehlen (z. B. von Hand ohne Buchungsnummer
+      // angelegt): merken, was beim Ablegen nachgetragen wird.
+      if (unterlage && buchungStand) {
+        setNachtrag({
+          bookingId: buchungStand.id,
+          plan: planeNachtrag(buchungStand, unterlage, portalKeyGefunden),
+          platformKey: portalKeyGefunden,
+        });
+      }
       // Die Nummer, wie sie im DOKUMENT steht — der Abgleich ignoriert Leerzeichen.
       const ref = unterlage?.nummer
         ?? buchungsNummer
@@ -1856,6 +1910,7 @@ export function AblageDialog({ types, onClose, preset }: {
     setBetrag('');
     setFaellig('');
     setAusgelesen(null);
+    setNachtrag(null);
   };
 
   /**
@@ -2202,6 +2257,34 @@ export function AblageDialog({ types, onClose, preset }: {
       return null;
     };
 
+    /*
+     * Fehlende Angaben in die gefundene Buchung schreiben (12.12.2026).
+     * Rueckgabe wie die anderen Nachtrag-Funktionen: null = nichts Besonderes,
+     * ein Text = Hinweis fuer den Nutzer. Ein Fehler hier ist kein Abbruch
+     * der Ablage (die Datei liegt schon), wird aber gemeldet.
+     */
+    const buchungNachtragen = async (): Promise<string | null> => {
+      if (!nachtrag || !ausgelesen) return null;
+      const gewaehlt = [
+        { art: target, id: entityId }, { art: art2, id: id2 }, { art: art3, id: id3 },
+      ].some((z) => z.art === 'buchung' && z.id === nachtrag.bookingId);
+      if (!gewaehlt) return null;
+      try {
+        const plan = await buchungErgaenzen.mutateAsync({
+          bookingId: nachtrag.bookingId, unterlage: ausgelesen, platformKey: nachtrag.platformKey,
+        });
+        if (plan.ergaenzt.length > 0) {
+          toast({ title: 'Buchung ergänzt', description: plan.ergaenzt.join(' · ') });
+        }
+        return plan.abweichungen.length > 0
+          ? `Buchung weicht von der Unterlage ab (nicht geändert): ${plan.abweichungen.join(' · ')}.`
+          : null;
+      } catch (e) {
+        console.error('[Ablage] Buchung ergänzen:', e);
+        return `Datei abgelegt, aber die Buchung wurde nicht ergänzt: ${(e as Error).message}`;
+      }
+    };
+
     if (source === 'pc') {
       upload.mutate({ file: file!, folderId: folder!.id, ...links, onProgress: setProgress }, {
         onSuccess: async (documentId: string) => {
@@ -2217,6 +2300,9 @@ export function AblageDialog({ types, onClose, preset }: {
             hinweis = await rechnungNachtragen(documentId);
             const cHinweis = await reinigungNachtragen(documentId);
             if (cHinweis) hinweis = cHinweis;
+            // Buchung ergaenzen (12.12.2026) — nur, wenn sie noch als Zuordnung gewaehlt ist.
+            const bHinweis = await buchungNachtragen();
+            if (bHinweis) hinweis = hinweis ? `${hinweis} ${bHinweis}` : bHinweis;
             // Kontoauszug (SQL 86): lesen und abgleichen. Ergebnis als eigene Meldung.
             if (type?.pruefung === 'kontoauszug' && KONTOAUSZUG_ENDUNGEN.test(file!.name)) {
               try {
@@ -2286,8 +2372,10 @@ export function AblageDialog({ types, onClose, preset }: {
       });
     } else {
       linkExisting.mutate({ itemId: existing!.id, ...links }, {
-        onSuccess: () => {
+        onSuccess: async () => {
           toast({ title: 'Verknüpft', description: `„${existing!.name}" ist verknüpft.` });
+          const bHinweis = await buchungNachtragen();
+          if (bHinweis) toast({ title: 'Verknüpft — bitte lesen', description: bHinweis, variant: 'destructive' });
           onClose();
         },
         onError: (e: any) => setErr(e.message),
@@ -2548,6 +2636,19 @@ export function AblageDialog({ types, onClose, preset }: {
                       {' · '}{trefferBegruendung(z.treffer)}
                     </p>
                   ))}
+                  {/* Buchung gefunden — was beim Ablegen nachgetragen wird (12.12.2026) */}
+                  {nachtrag && nachtrag.plan.ergaenzt.length > 0 && (
+                    <p className="mt-1 text-xs font-medium text-emerald-700">
+                      Die Buchung ist im System, dort fehlt aber etwas. Beim Hochladen wird nachgetragen:{' '}
+                      {nachtrag.plan.ergaenzt.join(' · ')}.
+                    </p>
+                  )}
+                  {nachtrag && nachtrag.plan.abweichungen.length > 0 && (
+                    <p className="mt-1 text-xs text-amber-700">
+                      Abweichung zur Buchung (wird nicht geändert, bitte prüfen):{' '}
+                      {nachtrag.plan.abweichungen.join(' · ')}.
+                    </p>
+                  )}
                   {/* Buchungsunterlage, deren Buchung noch nicht im System steht */}
                   {ausgelesen && !gefunden.zuordnungen.some((z) => z.art === 'buchung') && (
                     <p className="mt-1 text-xs font-medium text-red-700">

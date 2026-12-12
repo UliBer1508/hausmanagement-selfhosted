@@ -288,6 +288,15 @@ Graph-Upload endet bei 4 MB — Handyfotos von Rechnungen liegen oft darüber.
 Zugriffstoken verlässt die Function trotzdem nie. Die Blockgröße muss ein
 Vielfaches von 320 KiB sein; verwendet werden 1,6 MB.
 
+**Verbindungsabbruch in Schritt 4 (seit 12.12.2026):** `fetch` meldet dann nur
+„Failed to fetch", ohne Status — Microsoft hat die Anfrage nie gesehen, im Log von
+`onedrive-api` steht deshalb auch kein Fehler. `putInChunks` (useDocuments.ts)
+versucht es bis zu dreimal neu (Pause 1,5 / 3 / 4,5 s) und fragt vorher über
+`GET uploadUrl` (`nextExpectedRanges`), ab welchem Byte noch etwas fehlt. Bleibt
+es beim Abbruch, steht im Dialog eine verständliche Meldung (Netz, VPN,
+Werbeblocker prüfen) statt „Failed to fetch". Anlass: Ablage
+`booking-summary-1ND24V4M.pdf` am 12.12.2026.
+
 **Bekannte Lücke:** Bricht Schritt 6 ab, liegt die Datei in OneDrive ohne
 Datenbankeintrag. Sie erscheint dann in der Ordneransicht als „nicht
 verknüpft". Ein Aufräumlauf existiert nicht.
@@ -517,6 +526,7 @@ trägt (`44136fa3…`).
 | Gelber Balken im Tab | `integration_tokens` leer oder `last_error` gesetzt |
 | „catch is not a function" | veraltete `_shared/onedrive.ts` deployt |
 | Upload bricht ab | Logs von `onedrive-api`; die Aktion steht im Log-Präfix |
+| „Verbindung zu Microsoft OneDrive abgebrochen" (früher „Failed to fetch") | Schritt 4: Browser erreicht Microsoft nicht. Server-Log zeigt nichts. Netz, VPN, Werbeblocker; F12 → Netzwerk zeigt die rote Anfrage |
 
 Nach dem Beheben eines Geheimnis-Fehlers ist **keine Neuanmeldung nötig** —
 der Refresh-Token bleibt gültig:

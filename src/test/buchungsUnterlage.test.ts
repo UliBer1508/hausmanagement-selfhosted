@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { leseBuchungsUnterlage, notizAusUnterlage } from '@/lib/buchungsUnterlage';
+import { leseBuchungsUnterlage, notizAusUnterlage, gleicherGast, planeNachtrag } from '@/lib/buchungsUnterlage';
 
 // Text so, wie pdfToText() ihn aus der echten Belvilla-Unterlage 1FYTQE8D liefert
 // (gekuerzt auf die gelesenen Zeilen; ¬ ist das verlorene €-Zeichen).
@@ -51,5 +51,42 @@ describe('findeBuchungsnummer', () => {
     expect(findeBuchungsnummer(BELVILLA, [
       { id: 'a', external_booking_id: '1FYTQE8D' }, { id: 'b', external_booking_id: '1fytqe8d' },
     ])).toBeNull();
+  });
+});
+
+describe('gleicherGast (12.12.2026)', () => {
+  it('Reihenfolge der Namensteile ist egal', () => {
+    expect(gleicherGast('Hartmann Michael', 'Michael Hartmann')).toBe(true);
+    expect(gleicherGast('Hartmann, Michael', ' michael  HARTMANN ')).toBe(true);
+  });
+  it('verschiedene Gaeste und leere Namen sind nicht gleich', () => {
+    expect(gleicherGast('Hartmann Michael', 'Michael Hartmannsberger')).toBe(false);
+    expect(gleicherGast('', '')).toBe(false);
+    expect(gleicherGast(null, 'Michael Hartmann')).toBe(false);
+  });
+});
+
+describe('planeNachtrag (12.12.2026)', () => {
+  // Fall Hartmann: Buchung von Hand angelegt, ohne Buchungsnummer.
+  const u = { ...leseBuchungsUnterlage(BELVILLA)!, nummer: '1ND24V4M', gaeste: 6, betrag: 1994 };
+
+  it('traegt nur leere Felder nach', () => {
+    const n = planeNachtrag(
+      { external_booking_id: null, platform: 'belvilla', booking_amount: '1994.00', number_of_guests: 6 }, u, 'belvilla');
+    expect(n.patch).toEqual({ external_booking_id: '1ND24V4M' });
+    expect(n.ergaenzt).toEqual(['Buchungsnummer 1ND24V4M']);
+    expect(n.abweichungen).toEqual([]);
+  });
+
+  it('fuellt alles Leere, ueberschreibt nichts', () => {
+    const n = planeNachtrag({ external_booking_id: '', platform: null, booking_amount: 0, number_of_guests: null }, u);
+    expect(n.patch).toEqual({ external_booking_id: '1ND24V4M', platform: 'belvilla', booking_amount: 1994, number_of_guests: 6 });
+  });
+
+  it('meldet Abweichungen, aendert sie aber nicht', () => {
+    const n = planeNachtrag(
+      { external_booking_id: '1ND 24V 4M', platform: 'airbnb', booking_amount: 1800, number_of_guests: 4 }, u, 'belvilla');
+    expect(n.patch).toEqual({});
+    expect(n.abweichungen).toHaveLength(3); // Nummer gleich (Leerzeichen zaehlen nicht)
   });
 });
