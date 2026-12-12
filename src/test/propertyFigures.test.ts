@@ -78,4 +78,13 @@ describe('buildBookingIncome – Regel der Buchungsübersicht (Abreisejahr)', ()
     const r = buildBookingIncome([b('2026-12-01T14:00:00+00', '2026-12-05T10:00:00+00', 800)], today);
     expect(r.payoutMonth).toBe(800);
   });
+
+  it('Eingang im Monat nach Zahlungseingang (paid_at), nicht nach Abreise', () => {
+    const r = buildBookingIncome([
+      { ...b('2026-12-27T14:00:00+00', '2027-01-03T10:00:00+00', 3530, 'confirmed'), paid_at: '2026-12-12T17:50:01+00' },
+      { ...b('2026-11-01T14:00:00+00', '2026-12-02T10:00:00+00', 500), paid_at: '2026-10-20T08:00:00+00' },
+    ], today);
+    expect(r.payoutMonth).toBe(3530);
+    expect(r.payoutYear).toBe(500);
+  });
 });

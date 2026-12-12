@@ -131,6 +131,8 @@ export const buildPropertyFigures = (input: PropertyFigureInput): PropertyFigure
  * - Zuordnung zum Jahr/Monat über das ABREISEdatum (`check_out`), wie
  *   `Bookings/BookingOverviewFixed.tsx` — damit beide Stellen dieselbe Summe zeigen.
  * - Einnahmen = Summe `booking_amount` (Auszahlung des Portals) ohne Stornos.
+ * - Eingang im Monat = nach Zahlungseingang `paid_at` (SQL 89, Uli-Entscheidung
+ *   12.12.2026, wie Festvermietung); ohne `paid_at` (Altbuchungen) das Abreisedatum.
  * - Belegte Nächte = Nächte im Jahr (über den Jahreswechsel gekappt), ohne Stornos.
  *
  * Bewusst getrennt von `buildPropertyFigures` (Anreisejahr), damit sich die
@@ -141,6 +143,8 @@ export interface IncomeBooking {
   check_out: string;
   booking_amount: number | null;
   status: string | null;
+  /** Zahlungseingang (SQL 89); null bei Altbuchungen */
+  paid_at?: string | null;
 }
 
 export interface BookingIncome {
@@ -151,7 +155,7 @@ export interface BookingIncome {
   cancelled: number;
   /** Auszahlungen (ohne Stornos), Abreise im Jahr */
   payoutYear: number;
-  /** Auszahlungen (ohne Stornos), Abreise im laufenden Monat */
+  /** Auszahlungen (ohne Stornos), Zahlungseingang (sonst Abreise) im laufenden Monat */
   payoutMonth: number;
   /** Belegte Nächte im Jahr (gekappt) */
   nights: number;
@@ -185,7 +189,7 @@ export const buildBookingIncome = (bookings: IncomeBooking[], today: Date): Book
     cancelled: bookings.filter(b => b.status === 'cancelled' && b.check_out.startsWith(yearPrefix)).length,
     payoutYear: inYear.reduce((s, b) => s + Number(b.booking_amount ?? 0), 0),
     payoutMonth: active
-      .filter(b => b.check_out.startsWith(monthPrefix))
+      .filter(b => (b.paid_at ? format(parseISO(b.paid_at), 'yyyy-MM') : b.check_out.slice(0, 7)) === monthPrefix)
       .reduce((s, b) => s + Number(b.booking_amount ?? 0), 0),
     nights,
     occupancy: Math.round((nights / daysInYear) * 100),

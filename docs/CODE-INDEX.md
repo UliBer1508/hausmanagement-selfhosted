@@ -363,6 +363,11 @@ Link Tab „Buchungen".
 `buildBookingIncome()` (Tests `src/test/propertyFigures.test.ts`), Feld `bookingIncome` in
 `hooks/usePropertyStatus.ts` (eigene Abfrage: Buchungen, die ins Jahr reichen, inkl. Stornos;
 `PropertyBooking.amount` neu). Die Häuser-Tab-Kennzahlen (`buildPropertyFigures`, Anreisejahr) bleiben unverändert.
+**Eingang <Monat> nach Zahlungseingang (12.12.2026, Uli-Entscheidung):** `bookings.paid_at` (SQL 89, Trigger
+`trg_set_booking_paid_at` setzt es beim Wechsel auf bezahlt — gilt für alle Schreibpfade). `buildBookingIncome().payoutMonth`
+zählt nach `paid_at`, ohne Datum (Altbuchungen) nach Abreise. „Einnahmen <Jahr>" bleibt beim Abreisejahr (= Buchungsübersicht);
+eine im Dezember bezahlte Buchung mit Abreise im Januar steht also im Eingang Dezember, aber in den Einnahmen des Folgejahrs.
+Abfrage in `usePropertyStatus` lädt dafür zusätzlich im Jahr bezahlte Buchungen (`.or(... paid_at.gte ...)`).
 
 ---
 
