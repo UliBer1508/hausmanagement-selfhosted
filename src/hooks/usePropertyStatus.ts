@@ -8,7 +8,10 @@ import {
   buildPropertyIssues,
   type PropertyStatusResult, type StatusInquiry, type StatusLegalCase, type StatusStatement,
 } from '@/lib/propertyIssues';
-import { buildPropertyFigures, type FigureBooking, type PropertyFigures } from '@/lib/propertyFigures';
+import {
+  buildBookingIncome, buildPropertyFigures,
+  type BookingIncome, type FigureBooking, type IncomeBooking, type PropertyFigures,
+} from '@/lib/propertyFigures';
 
 /**
  * Status je Objekt für den Häuser-Tab (drei Karten je Objekt, 22.11.2026).
@@ -27,6 +30,8 @@ export interface PropertyBooking {
   check_out: string;
   status: string | null;
   guestName: string;
+  /** Auszahlung des Portals (Übersicht „Vermietung“, 12.12.2026) */
+  amount: number | null;
 }
 
 export interface PropertyStatus extends PropertyStatusResult {
@@ -45,6 +50,8 @@ export interface PropertyStatus extends PropertyStatusResult {
   upcomingBookings: PropertyBooking[];
   /** Kennzahlen laufendes Jahr (lib/propertyFigures.ts) */
   figures: PropertyFigures;
+  /** Buchungseinnahmen nach Regel der Buchungsübersicht (Abreisejahr, 12.12.2026) */
+  bookingIncome: BookingIncome;
 }
 
 export const PROPERTY_STATUS_KEY = ['property-status'];
@@ -66,6 +73,7 @@ interface BookingRow {
   check_out: string;
   status: string | null;
   guest_name: string | null;
+  booking_amount: number | null;
   guests: { name: string | null } | null;
 }
 
@@ -98,7 +106,7 @@ export const usePropertyStatus = () =>
         table('legal_cases').select('house_id, title, case_type, status'),
         // Gastname über die guests-Relation (AGENTS.md: Gastdaten-Migration)
         table('bookings')
-          .select('id, house_id, check_in, check_out, status, guest_name, guests(name)')
+          .select('id, house_id, check_in, check_out, status, guest_name, booking_amount, guests(name)')
           .in('status', ['confirmed', 'checked_in'])
           .gte('check_out', todayISO)
           .order('check_in', { ascending: true }),
@@ -108,11 +116,17 @@ export const usePropertyStatus = () =>
           .neq('status', 'cancelled')
           .gte('check_in', `${today.getFullYear()}-01-01`)
           .lt('check_in', `${today.getFullYear() + 1}-01-01`),
+        // Buchungen, die ins laufende Jahr reichen, MIT Stornos — Regel der
+        // Buchungsübersicht (Abreisejahr), Übersicht „Vermietung" 12.12.2026
+        table('bookings')
+          .select('house_id, check_in, check_out, booking_amount, status')
+          .gte('check_out', `${today.getFullYear()}-01-01`)
+          .lt('check_in', `${today.getFullYear() + 1}-01-01`),
       ]);
       const failed = results.find(r => r.error);
       if (failed?.error) throw failed.error;
 
-      const [housesR, paymentsR, rentChangesR, statementsR, settingsR, inquiriesR, casesR, bookingsR, yearBookingsR] = results;
+      const [housesR, paymentsR, rentChangesR, statementsR, settingsR, inquiriesR, casesR, bookingsR, yearBookingsR, incomeBookingsR] = results;
       const payments = rowsOf<ArrearsPayment & HouseRef>(paymentsR);
       const rentChanges = rowsOf<TenantRentChange>(rentChangesR);
       const statements = rowsOf<StatusStatement>(statementsR);
@@ -121,6 +135,7 @@ export const usePropertyStatus = () =>
       const cases = rowsOf<StatusLegalCase>(casesR);
       const bookings = rowsOf<BookingRow>(bookingsR);
       const yearBookings = rowsOf<FigureBooking & { house_id: string }>(yearBookingsR);
+      const incomeBookings = rowsOf<IncomeBooking & { house_id: string }>(incomeBookingsR);
 
       const toBooking = (b: BookingRow): PropertyBooking => ({
         id: b.id,
@@ -128,6 +143,7 @@ export const usePropertyStatus = () =>
         check_out: b.check_out,
         status: b.status,
         guestName: b.guests?.name || b.guest_name || 'Unbekannt',
+        amount: b.booking_amount,
       });
 
       return rowsOf<HouseRow>(housesR).map((h): PropertyStatus => {
@@ -168,6 +184,7 @@ export const usePropertyStatus = () =>
             contractStart: h.tenant_info?.contract_start || null,
             today,
           }),
+          bookingIncome: buildBookingIncome(incomeBookings.filter(b => b.house_id === h.id), today),
         };
       });
     },

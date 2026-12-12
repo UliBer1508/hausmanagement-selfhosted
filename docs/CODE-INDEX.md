@@ -350,17 +350,19 @@ Speichern jetzt alle übrigen `tenant_info`-Felder (vorher gingen unbekannte Fel
 gleiche Datei `Dashboard/LongTermRentalOverview.tsx` (kein Doppelgänger), Überschrift jetzt
 „Vermietung · N Objekte", Checkbox „Vermietung anzeigen" (Key `overview-show-long-term` unverändert).
 Summenleiste in drei Zeilen: **Fest** (wie bisher) · **Touristisch** (nur `rental_type = 'tourist'`:
-Buchungen, nächste Anreise, Auszahlungen, belegte Nächte/Belegung, kommende Anreisen) · **Gesamt**
-(ein-/ausklappbar, Standard zu, gemerkt in `localStorage` `overview-show-rental-total`): Miete Jahr +
-ALLE Buchungs-Auszahlungen des Jahres, auch von inzwischen festvermieteten Objekten („vor Umstellung",
-Venediger Chalet 2026) — fällt im Folgejahr von selbst weg; dazu Offen (Mietrückstand) und Anteil fest/Buchungen.
+Buchungen + storniert, Eingang laufender Monat + nächste Abreise, Einnahmen Jahr, belegte Nächte/Belegung +
+kommende Anreisen) · **Gesamt** (ein-/ausklappbar, Standard offen, gemerkt in `localStorage`
+`overview-show-rental-total`; zugeklappt nur Jahressumme): Eingang Monat (fest + Buchungen), Offen (Mietrückstand),
+Einnahmen Jahr = Miete + ALLE Buchungseinnahmen, auch von inzwischen festvermieteten Objekten
+(„Venediger touristisch bis 10/26“) — fällt im Folgejahr von selbst weg; Anteil fest/touristisch.
 Karten: eine je Objekt, fest UND touristisch, Reihenfolge nach Name. Touristische Karte: Belegt/Touristisch,
-aktueller Gast, Ø pro Nacht (`payoutYear / nightsYear`), Jahr-Auszahlung, Buchungen, Belegungsbalken,
-nächste Anreise, Link Tab „Buchungen". **Keine neue Rechnung:** Buchungskennzahlen aus
-`lib/propertyFigures.ts` (`bookingsYear`, `nightsYear`, `payoutYear`, `occupancyYear` — Anreise im Jahr,
-ohne Stornos, Auszahlung des Portals), Belegung aus `usePropertyStatus` (`currentBooking`, `nextBooking`,
-`upcomingBookings`). Achtung: die Buchungsübersicht (`Bookings/BookingOverviewFixed.tsx`) ordnet nach
-**Abreise**jahr und zählt nur abgeschlossene — Summen können daher leicht abweichen.
+aktueller Gast, Ø pro Nacht, Jahr-Einnahmen, Buchungen, Belegungsbalken, nächste Anreise mit Betrag,
+Link Tab „Buchungen".
+**Buchungszahlen = Regel der Buchungsübersicht** (`Bookings/BookingOverviewFixed.tsx`): Zuordnung über das
+**Abreise**jahr, ohne Stornos, `booking_amount` = Auszahlung. Rechnung in `lib/propertyFigures.ts`
+`buildBookingIncome()` (Tests `src/test/propertyFigures.test.ts`), Feld `bookingIncome` in
+`hooks/usePropertyStatus.ts` (eigene Abfrage: Buchungen, die ins Jahr reichen, inkl. Stornos;
+`PropertyBooking.amount` neu). Die Häuser-Tab-Kennzahlen (`buildPropertyFigures`, Anreisejahr) bleiben unverändert.
 
 ---
 

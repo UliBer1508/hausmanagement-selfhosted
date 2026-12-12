@@ -17,12 +17,13 @@ import { usePropertyStatus, type PropertyStatus } from '@/hooks/usePropertyStatu
  * Summenleiste in drei Zeilen:
  * - Fest: Soll-Miete/Monat, Eingang laufender Monat + Rückstand, Einnahmen Jahr
  *   gegen Soll bis heute, vermietet x/y.
- * - Touristisch (nur Objekte mit `rental_type = 'tourist'`): Buchungen, nächste
- *   Anreise, Auszahlungen, belegte Nächte.
- * - Gesamt (ein-/ausklappbar, Standard eingeklappt): Mieteinnahmen + ALLE
- *   Buchungs-Auszahlungen des Jahres. Dazu zählen auch Buchungen von Objekten,
- *   die inzwischen festvermietet sind (Venediger Chalet bis 10/2026) — sonst
- *   fehlte echtes Geld. Ab dem Folgejahr fällt dieser Teil von selbst weg.
+ * - Touristisch (nur Objekte mit `rental_type = 'tourist'`): Buchungen + Stornos,
+ *   Eingang laufender Monat + nächste Abreise, Einnahmen Jahr, belegte Nächte.
+ * - Gesamt (ein-/ausklappbar, Standard offen): Eingang Monat, Offen
+ *   (Mietrückstand), Einnahmen Jahr = Miete + ALLE Buchungseinnahmen, Anteil.
+ *   Dazu zählen auch Buchungen von Objekten, die inzwischen festvermietet sind
+ *   (Venediger Chalet bis 10/2026) — sonst fehlte echtes Geld. Ab dem Folgejahr
+ *   fällt dieser Teil von selbst weg.
  *
  * Darunter eine Karte je Objekt (fest UND touristisch), Reihenfolge wie
  * `houses` (nach Name).
@@ -30,9 +31,9 @@ import { usePropertyStatus, type PropertyStatus } from '@/hooks/usePropertyStatu
  * KEINE eigene Rechnung: Daten und Kennzahlen kommen aus `usePropertyStatus`
  * (`lib/propertyIssues.ts` + `lib/propertyFigures.ts`) — dieselben Werte wie im
  * Häuser-Tab. Geld-Regel Miete: `lib/tenantPaymentMath.ts` (`receivedAmount`).
- * Buchungen: Anreise im laufenden Jahr, ohne Stornos, `booking_amount` =
- * Auszahlung des Portals (Geschäftsregel 12.09.2026). Die Buchungsübersicht
- * ordnet nach Abreisejahr zu — deshalb können die Summen leicht abweichen.
+ * Buchungen: `bookingIncome` (`buildBookingIncome`) — Regel der
+ * Buchungsübersicht: Abreisejahr, ohne Stornos, `booking_amount` = Auszahlung
+ * des Portals (Geschäftsregel 12.09.2026). Gleiche Summe wie dort.
  *
  * Ein-/Ausblenden und Auf-/Zuklappen gemerkt im Browser (localStorage) — reine
  * Ansichtseinstellung je Gerät.
@@ -112,7 +113,7 @@ const LongTermRentalOverview = () => {
   const navigate = useNavigate();
   const { data, isLoading } = usePropertyStatus();
   const [show, setShow] = useState(() => readFlag(STORAGE_KEY, true));
-  const [showTotal, setShowTotal] = useState(() => readFlag(TOTAL_KEY, false));
+  const [showTotal, setShowTotal] = useState(() => readFlag(TOTAL_KEY, true));
 
   const all = data ?? [];
   const objects = all.filter(p => p.isLongTerm);
@@ -141,25 +142,36 @@ const LongTermRentalOverview = () => {
   const yearPercent = dueYear > 0 ? Math.round((receivedYear / dueYear) * 100) : 0;
   const vacantCount = objects.length - rented.length;
 
-  // Touristisch (nur heute touristische Objekte)
-  const touristBookings = tourist.reduce((s, p) => s + p.figures.bookingsYear, 0);
-  const touristPayout = tourist.reduce((s, p) => s + p.figures.payoutYear, 0);
-  const touristNights = tourist.reduce((s, p) => s + p.figures.nightsYear, 0);
+  // Touristisch (nur heute touristische Objekte) — Regel der Buchungsübersicht (Abreisejahr)
+  const touristBookings = tourist.reduce((s, p) => s + p.bookingIncome.bookings, 0);
+  const touristCancelled = tourist.reduce((s, p) => s + p.bookingIncome.cancelled, 0);
+  const touristPayout = tourist.reduce((s, p) => s + p.bookingIncome.payoutYear, 0);
+  const touristMonth = tourist.reduce((s, p) => s + p.bookingIncome.payoutMonth, 0);
+  const touristNights = tourist.reduce((s, p) => s + p.bookingIncome.nights, 0);
   const touristOccupancy = tourist.length > 0
-    ? Math.round(tourist.reduce((s, p) => s + p.figures.occupancyYear, 0) / tourist.length)
+    ? Math.round(tourist.reduce((s, p) => s + p.bookingIncome.occupancy, 0) / tourist.length)
     : 0;
   const upcomingCount = tourist.reduce((s, p) => s + p.upcomingBookings.length, 0);
-  const nextArrival = tourist
-    .filter(p => p.nextBooking)
-    .map(p => ({ house: p.name, booking: p.nextBooking! }))
-    .sort((a, b) => a.booking.check_in.localeCompare(b.booking.check_in))[0];
+  // Nächste Abreise: laufender Aufenthalt, sonst nächste Buchung
+  const nextCheckOut = tourist
+    .map(p => p.currentBooking?.check_out ?? p.nextBooking?.check_out)
+    .filter((d): d is string => !!d)
+    .sort()[0];
+  const monthName = format(new Date(), 'MMMM', { locale: de });
 
-  // Gesamt: Miete + alle Buchungs-Auszahlungen des Jahres (auch ehemals touristischer Objekte)
-  const formerTourist = all.filter(p => p.rentalType !== 'tourist' && p.figures.payoutYear > 0);
-  const formerPayout = formerTourist.reduce((s, p) => s + p.figures.payoutYear, 0);
-  const allPayout = touristPayout + formerPayout;
-  const grandTotal = receivedYear + allPayout;
+  // Gesamt: Miete + alle Buchungseinnahmen des Jahres (auch ehemals touristischer Objekte)
+  const formerTourist = all.filter(p => p.rentalType !== 'tourist' && p.bookingIncome.payoutYear > 0);
+  const formerPayout = formerTourist.reduce((s, p) => s + p.bookingIncome.payoutYear, 0);
+  const formerMonth = formerTourist.reduce((s, p) => s + p.bookingIncome.payoutMonth, 0);
+  const grandTotal = receivedYear + touristPayout + formerPayout;
+  const grandMonth = receivedMonth + touristMonth + formerMonth;
   const fixedShare = grandTotal > 0 ? Math.round((receivedYear / grandTotal) * 100) : 0;
+  const formerNote = formerTourist
+    .map(p => {
+      const last = p.bookingIncome.lastCheckOut;
+      return `${p.name.replace(/ Chalet$/, '')} touristisch${last ? ` bis ${format(parseISO(last), 'MM/yy')}` : ''}: ${eur(p.bookingIncome.payoutYear)}`;
+    })
+    .join(', ');
 
   return (
     <section className="mb-6 sm:mb-8 space-y-3">
@@ -189,13 +201,13 @@ const LongTermRentalOverview = () => {
                   </div>
                   <Figure label="Soll-Miete / Monat" value={eur(monthTarget)} sub={`Miete + NK, ${rented.length} vermietet`} />
                   <Figure
-                    label={`Eingang ${format(new Date(), 'MMMM', { locale: de })}`}
+                    label={`Eingang ${monthName}`}
                     value={eur(receivedMonth)}
                     valueClass="text-green-700"
                     sub={arrearsTotal > 0 ? `${eur(arrearsTotal)} Rückstand` : 'kein Rückstand'}
                     subClass={arrearsTotal > 0 ? 'font-medium text-red-700' : undefined}
                   />
-                  <Figure label={`Einnahmen ${year}`} value={eur(receivedYear)} sub={`Soll bis heute ${eur(dueYear)} · ${yearPercent} %`} />
+                  <Figure label={`Einnahmen ${year}`} value={eur(receivedYear)} sub={`Soll ${eur(dueYear)} · ${yearPercent} %`} />
                   <Figure label="Vermietet" value={`${rented.length} / ${objects.length}`} sub={vacantCount === 0 ? 'alle vermietet' : `${vacantCount} frei`} />
                 </div>
               )}
@@ -205,15 +217,17 @@ const LongTermRentalOverview = () => {
                   <div className="col-span-2 lg:col-span-1">
                     <RowLabel className="bg-blue-100 text-blue-800">Touristisch</RowLabel>
                   </div>
-                  <Figure label={`Buchungen ${year}`} value={String(touristBookings)} sub="Anreise im Jahr, ohne Stornos" />
                   <Figure
-                    label="Nächste Anreise"
-                    value={nextArrival ? fmtDay(nextArrival.booking.check_in) : '–'}
-                    sub={nextArrival
-                      ? `${tourist.length > 1 ? `${nextArrival.house} · ` : ''}${nights(nextArrival.booking.check_in, nextArrival.booking.check_out)} Nächte`
-                      : 'keine geplant'}
+                    label={`Buchungen ${year}`}
+                    value={String(touristBookings)}
+                    sub={touristCancelled > 0 ? `${touristCancelled} storniert` : 'keine Stornos'}
                   />
-                  <Figure label={`Auszahlungen ${year}`} value={eur(touristPayout)} sub={tourist.map(p => p.name).join(', ')} />
+                  <Figure
+                    label={`Eingang ${monthName}`}
+                    value={eur(touristMonth)}
+                    sub={nextCheckOut ? `nächste Abreise ${fmtDay(nextCheckOut)}` : 'keine Abreise geplant'}
+                  />
+                  <Figure label={`Einnahmen ${year}`} value={eur(touristPayout)} sub={tourist.map(p => p.name).join(', ')} />
                   <Figure label={`Belegt ${year}`} value={`${touristNights} N.`} sub={`${touristOccupancy} % · ${upcomingCount} kommende`} />
                 </div>
               )}
@@ -228,27 +242,30 @@ const LongTermRentalOverview = () => {
                 >
                   <span className="flex items-center gap-3">
                     <RowLabel className="bg-gray-900 text-white">Gesamt</RowLabel>
-                    <span className="text-sm text-muted-foreground">Einnahmen {year}</span>
-                    <span className="text-base font-bold tabular-nums">{eur(grandTotal)}</span>
+                    {!showTotal && (
+                      <>
+                        <span className="text-sm text-muted-foreground">Einnahmen {year}</span>
+                        <span className="text-base font-bold tabular-nums">{eur(grandTotal)}</span>
+                      </>
+                    )}
                   </span>
                   <ChevronDown className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', showTotal && 'rotate-180')} />
                 </button>
                 {showTotal && (
                   <div className="grid grid-cols-2 gap-4 px-4 pb-4 lg:grid-cols-[7rem_repeat(4,minmax(0,1fr))]">
                     <div className="hidden lg:block" />
-                    <Figure label={`Miete ${year}`} value={eur(receivedYear)} sub="Festvermietung" />
-                    <Figure
-                      label={`Buchungen ${year}`}
-                      value={eur(allPayout)}
-                      sub={formerPayout > 0
-                        ? `inkl. ${formerTourist.map(p => `${p.name} ${eur(p.figures.payoutYear)}`).join(', ')} (vor Umstellung)`
-                        : 'Auszahlungen Portale'}
-                    />
+                    <Figure label={`Eingang ${monthName}`} value={eur(grandMonth)} sub="Fest + Touristisch" />
                     <Figure
                       label="Offen"
                       value={eur(arrearsTotal)}
                       valueClass={arrearsTotal > 0 ? 'text-red-700' : undefined}
                       sub={arrearsTotal > 0 ? 'Mietrückstand' : 'nichts offen'}
+                    />
+                    <Figure
+                      label={`Einnahmen ${year}`}
+                      value={eur(grandTotal)}
+                      valueClass="text-2xl"
+                      sub={formerNote ? `inkl. ${formerNote}` : 'Miete + Buchungen'}
                     />
                     <div>
                       <div className="text-xs font-medium text-muted-foreground">Anteil</div>
@@ -256,7 +273,7 @@ const LongTermRentalOverview = () => {
                         <div className="bg-green-600" style={{ width: `${fixedShare}%` }} />
                         <div className="bg-blue-500" style={{ width: `${100 - fixedShare}%` }} />
                       </div>
-                      <div className="text-xs text-muted-foreground">{fixedShare} % fest · {100 - fixedShare} % Buchungen</div>
+                      <div className="text-xs text-muted-foreground">{fixedShare} % fest · {100 - fixedShare} % touristisch</div>
                     </div>
                   </div>
                 )}
@@ -268,8 +285,8 @@ const LongTermRentalOverview = () => {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
             {cards.map(p => {
               if (p.rentalType === 'tourist') {
-                const f = p.figures;
-                const perNight = f.nightsYear > 0 ? f.payoutYear / f.nightsYear : 0;
+                const bi = p.bookingIncome;
+                const perNight = bi.nights > 0 ? bi.payoutYear / bi.nights : 0;
                 const occupied = !!p.currentBooking;
                 const next = p.nextBooking;
                 return (
@@ -303,22 +320,22 @@ const LongTermRentalOverview = () => {
                         <div>
                           <div className="text-xs font-medium text-muted-foreground">Ø pro Nacht</div>
                           <div className="text-lg font-bold tabular-nums">{perNight > 0 ? eur(perNight) : '–'}</div>
-                          <div className="text-xs tabular-nums text-muted-foreground">{f.nightsYear} Nächte</div>
+                          <div className="text-xs tabular-nums text-muted-foreground">{bi.nights} Nächte</div>
                         </div>
                         <div>
-                          <div className="text-xs font-medium text-muted-foreground">Jahr {f.year}</div>
-                          <div className="text-lg font-bold tabular-nums">{eur(f.payoutYear)}</div>
-                          <div className="text-xs tabular-nums text-muted-foreground">{f.bookingsYear} Buchungen</div>
+                          <div className="text-xs font-medium text-muted-foreground">Jahr {bi.year}</div>
+                          <div className="text-lg font-bold tabular-nums">{eur(bi.payoutYear)}</div>
+                          <div className="text-xs tabular-nums text-muted-foreground">{bi.bookings} Buchungen</div>
                         </div>
                       </div>
 
-                      <Progress value={Math.min(100, f.occupancyYear)} className="h-1.5 [&>div]:bg-blue-500" />
+                      <Progress value={Math.min(100, bi.occupancy)} className="h-1.5 [&>div]:bg-blue-500" />
 
                       <div className="mt-auto flex flex-wrap items-center justify-between gap-2 text-sm">
                         <span className="text-muted-foreground">
                           {next
-                            ? `Anreise ${fmtDay(next.check_in)} · ${nights(next.check_in, next.check_out)} N. · ${f.occupancyYear} % belegt`
-                            : `Keine Anreise geplant · ${f.occupancyYear} % belegt`}
+                            ? `Anreise ${fmtDay(next.check_in)} · ${nights(next.check_in, next.check_out)} N.${next.amount ? ` · ${eur(next.amount)}` : ''}`
+                            : `Keine Anreise geplant · ${bi.occupancy} % belegt`}
                         </span>
                         <button
                           type="button"

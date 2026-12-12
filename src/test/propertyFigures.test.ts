@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildPropertyFigures } from '@/lib/propertyFigures';
+import { buildBookingIncome, buildPropertyFigures } from '@/lib/propertyFigures';
 import type { ArrearsPayment } from '@/lib/tenantArrears';
 
 const rent = (due: string, amount: number, status: string, payment_date: string | null = null, allocated = 0): ArrearsPayment => ({
@@ -44,5 +44,38 @@ describe('buildPropertyFigures – Monat und Soll bis heute', () => {
     expect(f.currentMonthRent?.status).toBe('open');
     expect(f.currentMonthRent?.open).toBe(4005);
     expect(f.nextDueDate).toBeNull();
+  });
+});
+
+describe('buildBookingIncome – Regel der Buchungsübersicht (Abreisejahr)', () => {
+  const b = (check_in: string, check_out: string, booking_amount: number, status = 'completed') =>
+    ({ check_in, check_out, booking_amount, status });
+  const today = new Date(2026, 11, 12);
+
+  it('ordnet nach Abreisejahr zu, Stornos zählen nicht in die Einnahmen', () => {
+    const r = buildBookingIncome([
+      b('2025-12-27T14:00:00+00', '2026-01-03T10:00:00+00', 1000),
+      b('2026-06-01T14:00:00+00', '2026-06-08T10:00:00+00', 2000),
+      b('2026-07-01T14:00:00+00', '2026-07-08T10:00:00+00', 900, 'cancelled'),
+      b('2026-12-27T14:00:00+00', '2027-01-03T10:00:00+00', 3500, 'confirmed'),
+    ], today);
+    expect(r.bookings).toBe(2);
+    expect(r.cancelled).toBe(1);
+    expect(r.payoutYear).toBe(3000);
+    expect(r.payoutMonth).toBe(0);
+    expect(r.lastCheckOut).toBe('2026-06-08');
+  });
+
+  it('kappt belegte Nächte am Jahreswechsel', () => {
+    const r = buildBookingIncome([
+      b('2025-12-30T14:00:00+00', '2026-01-03T10:00:00+00', 1000),
+      b('2026-12-27T14:00:00+00', '2027-01-03T10:00:00+00', 3500, 'confirmed'),
+    ], today);
+    expect(r.nights).toBe(2 + 5);
+  });
+
+  it('Eingang im Monat = Abreise im laufenden Monat', () => {
+    const r = buildBookingIncome([b('2026-12-01T14:00:00+00', '2026-12-05T10:00:00+00', 800)], today);
+    expect(r.payoutMonth).toBe(800);
   });
 });
