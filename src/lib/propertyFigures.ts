@@ -124,3 +124,71 @@ export const buildPropertyFigures = (input: PropertyFigureInput): PropertyFigure
     occupancyYear: Math.round((nightsYear / daysInYear) * 100),
   };
 };
+
+/**
+ * Buchungseinnahmen nach der Regel der Buchungsübersicht (12.12.2026, Übersicht
+ * „Vermietung" in `Dashboard/LongTermRentalOverview.tsx`):
+ * - Zuordnung zum Jahr/Monat über das ABREISEdatum (`check_out`), wie
+ *   `Bookings/BookingOverviewFixed.tsx` — damit beide Stellen dieselbe Summe zeigen.
+ * - Einnahmen = Summe `booking_amount` (Auszahlung des Portals) ohne Stornos.
+ * - Belegte Nächte = Nächte im Jahr (über den Jahreswechsel gekappt), ohne Stornos.
+ *
+ * Bewusst getrennt von `buildPropertyFigures` (Anreisejahr), damit sich die
+ * Kennzahlen im Häuser-Tab nicht ändern.
+ */
+export interface IncomeBooking {
+  check_in: string;
+  check_out: string;
+  booking_amount: number | null;
+  status: string | null;
+}
+
+export interface BookingIncome {
+  year: number;
+  /** Buchungen ohne Stornos mit Abreise im Jahr */
+  bookings: number;
+  /** Stornierte Buchungen mit Abreise im Jahr */
+  cancelled: number;
+  /** Auszahlungen (ohne Stornos), Abreise im Jahr */
+  payoutYear: number;
+  /** Auszahlungen (ohne Stornos), Abreise im laufenden Monat */
+  payoutMonth: number;
+  /** Belegte Nächte im Jahr (gekappt) */
+  nights: number;
+  /** Belegte Nächte / Tage des Jahres in Prozent */
+  occupancy: number;
+  /** Späteste Abreise im Jahr (ohne Stornos), null ohne Buchung */
+  lastCheckOut: string | null;
+}
+
+export const buildBookingIncome = (bookings: IncomeBooking[], today: Date): BookingIncome => {
+  const year = today.getFullYear();
+  const yearPrefix = String(year);
+  const monthPrefix = format(today, 'yyyy-MM');
+  const active = bookings.filter(b => b.status !== 'cancelled');
+  const inYear = active.filter(b => b.check_out.startsWith(yearPrefix));
+  const yearStart = new Date(year, 0, 1);
+  const nextYearStart = new Date(year + 1, 0, 1);
+
+  const nights = active.reduce((s, b) => {
+    const from = parseISO(b.check_in.slice(0, 10));
+    const to = parseISO(b.check_out.slice(0, 10));
+    const start = from < yearStart ? yearStart : from;
+    const end = to > nextYearStart ? nextYearStart : to;
+    return s + Math.max(0, differenceInCalendarDays(end, start));
+  }, 0);
+  const daysInYear = differenceInCalendarDays(nextYearStart, yearStart);
+
+  return {
+    year,
+    bookings: inYear.length,
+    cancelled: bookings.filter(b => b.status === 'cancelled' && b.check_out.startsWith(yearPrefix)).length,
+    payoutYear: inYear.reduce((s, b) => s + Number(b.booking_amount ?? 0), 0),
+    payoutMonth: active
+      .filter(b => b.check_out.startsWith(monthPrefix))
+      .reduce((s, b) => s + Number(b.booking_amount ?? 0), 0),
+    nights,
+    occupancy: Math.round((nights / daysInYear) * 100),
+    lastCheckOut: inYear.map(b => b.check_out.slice(0, 10)).sort().pop() ?? null,
+  };
+};
