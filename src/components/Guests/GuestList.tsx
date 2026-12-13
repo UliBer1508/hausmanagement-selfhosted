@@ -8,6 +8,7 @@ import { format } from 'date-fns';
 import { de } from 'date-fns/locale';
 import { cn } from '@/lib/utils';
 import { AlertTriangle } from 'lucide-react';
+import { LOYALTY_BADGE_CLASS, LOYALTY_EMOJI, LOYALTY_LABELS, type LoyaltyLevel } from '@/lib/guestLoyalty';
 
 import GuestDetailsDialog from './GuestDetailsDialog';
 import GuestEmailDialog from './GuestEmailDialog';
@@ -26,6 +27,8 @@ interface Guest {
   next_booking?: any;
   stay_count: number;
   category: 'new' | 'returning';
+  loyalty_level?: LoyaltyLevel;
+  is_vip?: boolean;
 }
 
 interface GuestListProps {
@@ -131,7 +134,18 @@ const GuestList = ({ guests, isLoading }: GuestListProps) => {
                       Problem-Gast
                     </Badge>
                   )}
-                  {getCategoryBadge(guest.category)}
+                  {guest.loyalty_level ? (
+                    <Badge variant="outline" className={LOYALTY_BADGE_CLASS[guest.loyalty_level]}>
+                      {LOYALTY_EMOJI[guest.loyalty_level]} {LOYALTY_LABELS[guest.loyalty_level]}
+                    </Badge>
+                  ) : (
+                    getCategoryBadge(guest.category)
+                  )}
+                  {guest.is_vip && (
+                    <Badge variant="outline" className="bg-yellow-50 text-yellow-800 border-yellow-300">
+                      👑 VIP
+                    </Badge>
+                  )}
                 </div>
 
                 {/* Buchungsliste */}

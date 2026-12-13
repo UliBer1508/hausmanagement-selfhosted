@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Plus, Target, Users, CheckCircle, Clock, MoreVertical, Pencil, Trash2, Eye, ClipboardList, BarChart3, MessageSquareText } from 'lucide-react';
 import { useMarketingActions, useActionStats, TargetCriteria } from '@/hooks/useMarketingActions';
+import { getCriteriaLabels } from '@/lib/marketingCriteria';
 import CreateActionDialog from './CreateActionDialog';
 import ActionDetailsDialog from './ActionDetailsDialog';
 import {
@@ -44,15 +45,6 @@ const MarketingActions = () => {
       default:
         return null;
     }
-  };
-
-  const getCriteriaLabels = (criteria: TargetCriteria) => {
-    const labels: string[] = [];
-    if (criteria.has_children) labels.push('👨‍👩‍👧 Familien mit Kindern');
-    if (criteria.min_stays && criteria.min_stays > 1) labels.push(`🔄 Stammgäste (≥${criteria.min_stays} Aufenthalte)`);
-    if (criteria.nationality) labels.push(`🌍 ${criteria.nationality}`);
-    if (criteria.min_nights) labels.push(`🌙 Min. ${criteria.min_nights} Nächte`);
-    return labels.length > 0 ? labels : ['📋 Alle Buchungen'];
   };
 
   const handleDelete = async () => {
@@ -180,7 +172,7 @@ interface ActionCardProps {
 }
 
 const ActionCard = ({ action, onView, onEdit, onDelete, getStatusBadge, getCriteriaLabels }: ActionCardProps) => {
-  const { data: stats, isLoading: isLoadingStats } = useActionStats(action.id, action.target_criteria);
+  const { data: stats, isLoading: isLoadingStats } = useActionStats(action);
 
   return (
     <Card className="hover:shadow-md transition-shadow cursor-pointer" onClick={onView}>
@@ -241,6 +233,10 @@ const ActionCard = ({ action, onView, onEdit, onDelete, getStatusBadge, getCrite
               <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-1.5">
                 <ClipboardList className="h-3 w-3" />
                 <span>Planung</span>
+                <span className="ml-auto flex items-center gap-1">
+                  <Users className="h-3 w-3" />
+                  {stats.targetGuests} Gäste in Zielgruppe
+                </span>
               </div>
               <div className="grid grid-cols-3 gap-2 text-center">
                 <div>

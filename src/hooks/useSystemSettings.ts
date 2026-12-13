@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { Json } from '@/integrations/supabase/types';
 import type { PlatformMarkupSettings } from '@/lib/platformMarkup';
+import { GUEST_LOYALTY_SETTINGS_KEY, type GuestLoyaltySettings } from '@/lib/guestLoyalty';
 
 export interface EmailSettings {
   email: string;
@@ -52,7 +53,7 @@ export interface BackupSettings {
   warn_after_hours: number;    // Karte warnt, wenn die letzte gelungene Sicherung aelter ist
 }
 
-type SettingsValue = EmailSettings | ProfileSettings | AppearanceSettings | RatingReminderSettings | ContactSettings | MorningSummarySettings | PlatformMarkupSettings | BackupSettings | Record<string, unknown>;
+type SettingsValue = EmailSettings | ProfileSettings | AppearanceSettings | RatingReminderSettings | ContactSettings | MorningSummarySettings | PlatformMarkupSettings | BackupSettings | GuestLoyaltySettings | Record<string, unknown>;
 
 export function useSystemSettings<T extends SettingsValue>(key: string) {
   const queryClient = useQueryClient();
@@ -183,3 +184,9 @@ export const DEFAULT_BACKUP_SETTINGS: BackupSettings = {
   include_storage: true,
   warn_after_hours: 30,
 };
+
+// Treuestufen & VIP-Regel (Karte Einstellungen -> Treuestufen & VIP).
+// Logik und Startwerte in src/lib/guestLoyalty.ts (einzige Quelle der Wahrheit).
+export function useGuestLoyaltySettings() {
+  return useSystemSettings<GuestLoyaltySettings>(GUEST_LOYALTY_SETTINGS_KEY);
+}
