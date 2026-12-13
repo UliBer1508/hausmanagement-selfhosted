@@ -1,17 +1,21 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { useGuestLoyaltySettings } from '@/hooks/useSystemSettings';
+import { EMPTY_LOYALTY, buildGuestLoyaltyMap, withLoyaltyDefaults } from '@/lib/guestLoyalty';
+import {
+  isInActionPeriod,
+  matchesBookingCriteria,
+  matchesGuestCriteria,
+  type TargetCriteria,
+} from '@/lib/marketingCriteria';
 
 interface MarketingAction {
   id: string;
   name: string;
   description: string | null;
-  target_criteria: {
-    has_children?: boolean;
-    min_nights?: number;
-    nationality?: string;
-    booking_amount_min?: number;
-    is_returning_guest?: boolean;
-  };
+  target_criteria: TargetCriteria;
+  start_date: string | null;
+  end_date: string | null;
   status: string;
 }
 
@@ -31,6 +35,7 @@ interface BookingMarketingMatch {
 
 interface BookingForMatching {
   id: string;
+  guest_id?: string | null;
   number_of_children?: number | null;
   number_of_adults?: number | null;
   number_of_guests?: number;
@@ -41,44 +46,32 @@ interface BookingForMatching {
   guest_email?: string | null;
 }
 
-// Helper: Prüft ob eine Buchung den Kriterien einer Aktion entspricht
-function matchesCriteria(
-  booking: BookingForMatching,
-  criteria: MarketingAction['target_criteria']
-): boolean {
-  // has_children: Buchung muss Kinder haben
-  if (criteria.has_children && (!booking.number_of_children || booking.number_of_children <= 0)) {
-    return false;
-  }
-
-  // min_nights: Mindestaufenthalt
-  if (criteria.min_nights && booking.check_in && booking.check_out) {
-    const checkIn = new Date(booking.check_in);
-    const checkOut = new Date(booking.check_out);
-    const nights = Math.ceil((checkOut.getTime() - checkIn.getTime()) / (1000 * 60 * 60 * 24));
-    if (nights < criteria.min_nights) {
-      return false;
-    }
-  }
-
-  // nationality: Nationalität muss übereinstimmen
-  if (criteria.nationality && booking.nationality) {
-    if (!booking.nationality.toLowerCase().includes(criteria.nationality.toLowerCase())) {
-      return false;
-    }
-  }
-
-  // booking_amount_min: Mindestbuchungsbetrag
-  if (criteria.booking_amount_min && (!booking.booking_amount || booking.booking_amount < criteria.booking_amount_min)) {
-    return false;
-  }
-
-  return true;
-}
+// Kriterien-Prüfung: gemeinsame Regel aus src/lib/marketingCriteria.ts
+// (umgezogen 13.12.2026 – vorher eigene Kopie ohne Stammgast-/Zeitraum-Prüfung).
 
 export const useBookingMarketingActions = (bookings: BookingForMatching[]) => {
   const queryClient = useQueryClient();
   const bookingIds = bookings.map(b => b.id);
+  const guestIds = Array.from(new Set(bookings.map(b => b.guest_id).filter(Boolean))) as string[];
+  const { data: rawLoyalty } = useGuestLoyaltySettings();
+  const loyaltySettings = withLoyaltyDefaults(rawLoyalty);
+
+  // Alle Buchungen dieser Gäste (für Aufenthalte/Umsatz -> Treuestufe, VIP)
+  const { data: guestBookings } = useQuery({
+    queryKey: ['marketing-guest-history', guestIds],
+    enabled: guestIds.length > 0,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('bookings')
+        .select('guest_id, status, booking_amount, houses!bookings_house_id_fkey!inner(rental_type)')
+        .in('guest_id', guestIds)
+        .eq('houses.rental_type', 'tourist')
+        .neq('status', 'cancelled');
+      if (error) throw error;
+      return data || [];
+    },
+    staleTime: 1000 * 60 * 5,
+  });
 
   // 1. Aktive Marketing-Aktionen laden
   const { data: marketingActions } = useQuery({
@@ -156,11 +149,28 @@ export const useBookingMarketingActions = (bookings: BookingForMatching[]) => {
   const bookingActionsMap = new Map<string, BookingMarketingMatch[]>();
 
   if (marketingActions && bookings.length > 0) {
+    const loyaltyMap = buildGuestLoyaltyMap(guestBookings || [], loyaltySettings);
     bookings.forEach(booking => {
       const matches: BookingMarketingMatch[] = [];
+      const loyalty = (booking.guest_id && loyaltyMap.get(booking.guest_id)) || EMPTY_LOYALTY;
       
       marketingActions.forEach(action => {
-        if (matchesCriteria(booking, action.target_criteria || {})) {
+        const criteria = action.target_criteria || {};
+        if (
+          booking.check_in &&
+          booking.check_out &&
+          isInActionPeriod(booking.check_in, action) &&
+          matchesGuestCriteria(loyalty, booking.nationality, criteria) &&
+          matchesBookingCriteria(
+            {
+              check_in: booking.check_in,
+              check_out: booking.check_out,
+              number_of_children: booking.number_of_children,
+              booking_amount: booking.booking_amount,
+            },
+            criteria,
+          )
+        ) {
           const tracking = actionTracking?.find(
             t => t.booking_id === booking.id && t.action_id === action.id
           ) || null;

@@ -106,10 +106,10 @@ export function describeThreshold(t: LoyaltyThreshold): string {
 // ---------------------------------------------------------------------------
 // Kennzahlen je Gast aus einer Buchungsliste bilden
 // ---------------------------------------------------------------------------
+// Schlüssel ist IMMER guest_id (AGENTS.md, Migration Gastdaten): nie über
+// guest_name/guest_email gruppieren. Buchungen ohne guest_id zählen nicht.
 export interface LoyaltyBookingInput {
   guest_id?: string | null;
-  guest_name?: string | null;
-  guest_email?: string | null;
   status?: string | null;
   booking_amount?: number | null;
 }
@@ -121,11 +121,7 @@ export interface GuestLoyaltyInfo {
   vip: boolean;
 }
 
-// Schlüssel eines Gastes: guest_id, sonst (Altbestand) Name + E-Mail.
-export function guestKeyOf(b: LoyaltyBookingInput): string {
-  if (b.guest_id) return b.guest_id;
-  return `legacy_${(b.guest_name || '').trim().toLowerCase()}_${(b.guest_email || '').trim().toLowerCase()}`;
-}
+export const EMPTY_LOYALTY: GuestLoyaltyInfo = { stays: 0, revenue: 0, level: 'new', vip: false };
 
 export function buildGuestLoyaltyMap(
   bookings: LoyaltyBookingInput[],
@@ -133,12 +129,11 @@ export function buildGuestLoyaltyMap(
 ): Map<string, GuestLoyaltyInfo> {
   const agg = new Map<string, { stays: number; revenue: number }>();
   for (const b of bookings) {
-    if (b.status === 'cancelled') continue;
-    const key = guestKeyOf(b);
-    const cur = agg.get(key) || { stays: 0, revenue: 0 };
+    if (b.status === 'cancelled' || !b.guest_id) continue;
+    const cur = agg.get(b.guest_id) || { stays: 0, revenue: 0 };
     cur.stays += 1;
     cur.revenue += Number(b.booking_amount) || 0;
-    agg.set(key, cur);
+    agg.set(b.guest_id, cur);
   }
   const result = new Map<string, GuestLoyaltyInfo>();
   agg.forEach((v, key) => {

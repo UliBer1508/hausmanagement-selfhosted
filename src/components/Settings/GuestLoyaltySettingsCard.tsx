@@ -50,7 +50,7 @@ export default function GuestLoyaltySettingsCard() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('bookings')
-        .select('guest_id, guest_name, guest_email, status, booking_amount, houses!bookings_house_id_fkey!inner(rental_type)')
+        .select('guest_id, status, booking_amount, houses!bookings_house_id_fkey!inner(rental_type)')
         .eq('houses.rental_type', 'tourist')
         .neq('status', 'cancelled');
       if (error) throw error;
@@ -62,7 +62,7 @@ export default function GuestLoyaltySettingsCard() {
     const counts: Record<LoyaltyLevel, number> = { new: 0, returning: 0, gold: 0, platinum: 0 };
     let vip = 0;
     if (!bookings) return { counts, vip, total: 0 };
-    const map = buildGuestLoyaltyMap(bookings as any[], local);
+    const map = buildGuestLoyaltyMap(bookings, local);
     map.forEach((g) => {
       counts[computeLoyaltyLevel(g.stays, g.revenue, local)] += 1;
       if (isVipGuest(g.stays, g.revenue, local)) vip += 1;
@@ -93,11 +93,12 @@ export default function GuestLoyaltySettingsCard() {
         title: 'Treuestufen gespeichert',
         description: 'Segmente, Gästeliste und Marketing-Aktionen rechnen ab jetzt mit den neuen Werten.',
       });
-    } catch (error: any) {
+    } catch (error) {
+      console.error('[GuestLoyaltySettingsCard]', error);
       toast({
         variant: 'destructive',
         title: 'Fehler beim Speichern',
-        description: error.message || 'Einstellungen konnten nicht gespeichert werden.',
+        description: error instanceof Error ? error.message : 'Einstellungen konnten nicht gespeichert werden.',
       });
     }
   };

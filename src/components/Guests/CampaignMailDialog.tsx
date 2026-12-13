@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import { de } from 'date-fns/locale';
 import { AlertTriangle, Mail, Users } from 'lucide-react';
-import { toast } from 'sonner';
+import { useToast } from '@/hooks/use-toast';
 import {
   Dialog,
   DialogContent,
@@ -69,6 +69,7 @@ function personalize(text: string, g: ActionGuest) {
 
 const CampaignMailDialog = ({ open, onOpenChange, action, guests, planning }: Props) => {
   const queryClient = useQueryClient();
+  const { toast } = useToast();
   const [mode, setMode] = useState<Mode>('all');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [language, setLanguage] = useState<'de' | 'en'>('de');
@@ -87,7 +88,7 @@ const CampaignMailDialog = ({ open, onOpenChange, action, guests, planning }: Pr
   );
 
   // Zuletzt angeschrieben (aus guest_communications), um Doppel-Mails zu vermeiden
-  const guestIds = guests.map((g) => g.guest_id).filter(Boolean) as string[];
+  const guestIds = guests.map((g) => g.guest_id);
   const { data: lastContact } = useQuery({
     queryKey: ['guest-communications', 'last-outbound', guestIds],
     enabled: open && guestIds.length > 0,
@@ -166,7 +167,7 @@ const CampaignMailDialog = ({ open, onOpenChange, action, guests, planning }: Pr
         });
         if (error || data?.error) {
           batch.forEach((g) => failedEmails.add(g.guest_email as string));
-          toast.error('Versand fehlgeschlagen: ' + (error?.message ?? data?.error));
+          console.error('[CampaignMailDialog] send-guest-email', error ?? data?.error);
           continue;
         }
         sentTotal += data?.sent ?? 0;
@@ -180,35 +181,37 @@ const CampaignMailDialog = ({ open, onOpenChange, action, guests, planning }: Pr
       await Promise.all(
         succeeded.map((g) =>
           logCommunication({
-            guestId: g.guest_id ?? undefined,
-            guestEmail: g.guest_email ?? undefined,
+            guestId: g.guest_id,
+            guestEmail: g.guest_email,
             guestName: g.guest_name,
             direction: 'outbound',
             channel: 'email',
             subject: `[${action.name}] ${personalize(subject, g)}`,
             body: personalize(body, g),
-          } as any),
+          }),
         ),
       );
 
       // Kommende Buchungen der Empfänger in der Aktion als "angewendet" markieren
+      let trackingFailed = 0;
       if (markApplied) {
         const keys = new Set(succeeded.map((g) => g.guest_key));
         const note = `E-Mail „${subject}“ gesendet am ${today}`;
+        const appliedAt = new Date().toISOString();
         for (const b of planning.filter((p) => keys.has(p.guest_key))) {
-          if (b.trackingId) {
-            await supabase
-              .from('booking_action_tracking')
-              .update({ action_applied: true, applied_at: new Date().toISOString(), notes: note })
-              .eq('id', b.trackingId);
-          } else {
-            await supabase.from('booking_action_tracking').insert({
-              booking_id: b.id,
-              action_id: action.id,
-              action_applied: true,
-              applied_at: new Date().toISOString(),
-              notes: note,
-            });
+          const { data: rows, error: trackErr } = b.trackingId
+            ? await supabase
+                .from('booking_action_tracking')
+                .update({ action_applied: true, applied_at: appliedAt, notes: note })
+                .eq('id', b.trackingId)
+                .select('id')
+            : await supabase
+                .from('booking_action_tracking')
+                .insert({ booking_id: b.id, action_id: action.id, action_applied: true, applied_at: appliedAt, notes: note })
+                .select('id');
+          if (trackErr || !rows || rows.length === 0) {
+            trackingFailed++;
+            console.error('[CampaignMailDialog] tracking', b.id, trackErr);
           }
         }
       }
@@ -217,14 +220,30 @@ const CampaignMailDialog = ({ open, onOpenChange, action, guests, planning }: Pr
       queryClient.invalidateQueries({ queryKey: ['guest-communications'] });
 
       if (failedEmails.size > 0) {
-        toast.warning(`${sentTotal} E-Mail(s) gesendet, ${failedEmails.size} fehlgeschlagen`);
+        toast({
+          variant: 'destructive',
+          title: `${sentTotal} E-Mail(s) gesendet, ${failedEmails.size} fehlgeschlagen`,
+          description: `Nicht zugestellt an: ${Array.from(failedEmails).join(', ')}`,
+        });
       } else {
-        toast.success(`${sentTotal} E-Mail(s) gesendet`);
+        toast({ title: `${sentTotal} E-Mail(s) gesendet` });
+      }
+      if (trackingFailed > 0) {
+        toast({
+          variant: 'destructive',
+          title: 'Markierung unvollständig',
+          description: `${trackingFailed} Buchung(en) konnten nicht als „angewendet“ markiert werden.`,
+        });
       }
       setConfirmOpen(false);
       onOpenChange(false);
     } catch (e) {
-      toast.error('Versand fehlgeschlagen: ' + (e instanceof Error ? e.message : 'Unbekannter Fehler'));
+      console.error('[CampaignMailDialog]', e);
+      toast({
+        variant: 'destructive',
+        title: 'Versand fehlgeschlagen',
+        description: e instanceof Error ? e.message : 'Unbekannter Fehler',
+      });
     } finally {
       setSending(false);
     }
@@ -247,12 +266,13 @@ const CampaignMailDialog = ({ open, onOpenChange, action, guests, planning }: Pr
 
           <div className="space-y-4">
             {/* Empfängerkreis */}
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
               <Label className="text-muted-foreground">Empfänger:</Label>
-              <div className="flex border rounded-md">
+              <div className="flex flex-col sm:flex-row border rounded-md w-full sm:w-auto">
                 <Button
                   type="button"
                   size="sm"
+                  className="w-full sm:w-auto"
                   variant={mode === 'upcoming' ? 'default' : 'ghost'}
                   onClick={() => setMode('upcoming')}
                 >
@@ -261,6 +281,7 @@ const CampaignMailDialog = ({ open, onOpenChange, action, guests, planning }: Pr
                 <Button
                   type="button"
                   size="sm"
+                  className="w-full sm:w-auto"
                   variant={mode === 'all' ? 'default' : 'ghost'}
                   onClick={() => setMode('all')}
                 >
@@ -270,8 +291,8 @@ const CampaignMailDialog = ({ open, onOpenChange, action, guests, planning }: Pr
             </div>
 
             <div className="border rounded-md">
-              <div className="flex items-center justify-between px-3 py-2 border-b bg-muted/30 text-sm">
-                <span className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b bg-muted/30 text-sm">
+                <span className="flex flex-wrap items-center gap-2">
                   <Users className="h-4 w-4" />
                   {recipients.length} von {visibleGuests.length} ausgewählt
                   {withoutEmail > 0 && (
@@ -301,7 +322,7 @@ const CampaignMailDialog = ({ open, onOpenChange, action, guests, planning }: Pr
                     </div>
                   )}
                   {visibleGuests.map((g) => {
-                    const last = g.guest_id ? lastContact?.get(g.guest_id) : undefined;
+                    const last = lastContact?.get(g.guest_id);
                     return (
                       <label
                         key={g.guest_key}
@@ -397,11 +418,11 @@ const CampaignMailDialog = ({ open, onOpenChange, action, guests, planning }: Pr
             </label>
           </div>
 
-          <DialogFooter className="gap-2">
-            <Button variant="outline" onClick={() => onOpenChange(false)} disabled={sending}>
+          <DialogFooter className="flex-col sm:flex-row gap-2">
+            <Button variant="outline" className="w-full sm:w-auto" onClick={() => onOpenChange(false)} disabled={sending}>
               Schließen
             </Button>
-            <Button onClick={() => setConfirmOpen(true)} disabled={sending || !subject || !body || recipients.length === 0}>
+            <Button className="w-full sm:w-auto" onClick={() => setConfirmOpen(true)} disabled={sending || !subject || !body || recipients.length === 0}>
               <Mail className="h-4 w-4 mr-2" />
               An {recipients.length} Gäste senden
             </Button>

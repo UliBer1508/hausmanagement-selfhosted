@@ -376,32 +376,11 @@ export const useGuestSegments = () => {
       const bookingsByGuest = new Map<string, typeof bookings>();
       
       bookings.forEach(booking => {
-        // Determine guest key - prefer guest_id, fallback to name+email
-        let guestKey: string;
-        
-        if (booking.guest_id && guestMap.has(booking.guest_id)) {
-          guestKey = booking.guest_id;
-        } else {
-          // Legacy: create key from name+email for bookings without guest_id
-          guestKey = `legacy_${booking.guest_name}_${booking.guest_email || ''}`;
-          
-          if (!guestMap.has(guestKey)) {
-            guestMap.set(guestKey, {
-              // Gastdaten aus der guests-Relation (Etappe 4, Block 2)
-              guest_name: (booking as any).guests?.name || booking.guest_name,
-              guest_email: (booking as any).guests?.email || booking.guest_email,
-              guest_phone: (booking as any).guests?.phone || booking.guest_phone,
-              nationality: (booking as any).guests?.nationality || booking.nationality,
-              total_revenue: 0,
-              stay_count: 0,
-              first_booking: null,
-              last_booking: null,
-              average_stay_duration: 0,
-              preferred_seasons: [],
-              loyalty_level: 'new',
-            });
-          }
-        }
+        // Schlüssel ist ausschließlich guest_id (AGENTS.md, Migration Gastdaten,
+        // umgezogen 13.12.2026). Der frühere Fallback über guest_name/guest_email
+        // ist entfallen: Buchungen ohne guest_id zählen in den Segmenten nicht.
+        if (!booking.guest_id || !guestMap.has(booking.guest_id)) return;
+        const guestKey = booking.guest_id;
 
         // Collect bookings by guest
         if (!bookingsByGuest.has(guestKey)) {

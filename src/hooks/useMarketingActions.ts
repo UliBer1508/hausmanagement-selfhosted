@@ -3,14 +3,23 @@ import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { todayISO } from '@/lib/dateHelpers';
 import { useGuestLoyaltySettings } from '@/hooks/useSystemSettings';
+import { getGuestEmail, getGuestName, getGuestNationality } from '@/lib/guestHelpers';
 import {
+  EMPTY_LOYALTY,
   buildGuestLoyaltyMap,
-  guestKeyOf,
   withLoyaltyDefaults,
   type GuestLoyaltyInfo,
   type GuestLoyaltySettings,
-  type LoyaltyLevel,
 } from '@/lib/guestLoyalty';
+import {
+  isInActionPeriod,
+  matchesBookingCriteria,
+  matchesGuestCriteria,
+  nightsBetween,
+  type TargetCriteria,
+} from '@/lib/marketingCriteria';
+
+export type { TargetCriteria };
 
 export interface MarketingAction {
   id: string;
@@ -24,14 +33,6 @@ export interface MarketingAction {
   updated_at: string;
 }
 
-export interface TargetCriteria {
-  has_children?: boolean;
-  min_stays?: number;
-  nationality?: string;
-  min_nights?: number;
-  loyalty_levels?: LoyaltyLevel[]; // Treuestufen (leer = alle)
-  vip_only?: boolean;              // nur VIP-Gäste
-}
 
 export interface BookingActionTracking {
   id: string;
@@ -184,15 +185,15 @@ export const useMarketingActions = () => {
 //   - Kriterien "Treuestufen" (loyalty_levels) und "nur VIP" (vip_only),
 //     berechnet über src/lib/guestLoyalty.ts mit den Werten aus den Einstellungen.
 //
-// Gast-Kriterien (gelten für den Gast insgesamt): min_stays, loyalty_levels,
-//   vip_only, nationality.
-// Buchungs-Kriterien (gelten für die einzelne Buchung): has_children, min_nights.
+// Kriterien-Prüfung: src/lib/marketingCriteria.ts (gemeinsam mit
+// useBookingMarketingActions). Gäste werden ausschließlich über guest_id
+// identifiziert, Gastdaten kommen aus der guests-Relation (AGENTS.md).
 // Aufenthalte/Umsatz eines Gastes = alle nicht stornierten Buchungen, auch künftige.
 
 export interface ActionBooking {
   id: string;
-  guest_id: string | null;
-  guest_key: string;
+  guest_id: string;
+  guest_key: string; // = guest_id
   guest_name: string;
   guest_email: string | null;
   is_flagged: boolean;
@@ -213,8 +214,8 @@ export interface ActionBooking {
 }
 
 export interface ActionGuest {
-  guest_key: string;
-  guest_id: string | null;
+  guest_key: string; // = guest_id
+  guest_id: string;
   guest_name: string;
   guest_email: string | null;
   is_flagged: boolean;
@@ -231,28 +232,7 @@ export interface ActionData {
   stats: ActionStats;
 }
 
-const nightsBetween = (ci: string, co: string) =>
-  Math.max(0, Math.ceil((new Date(co).getTime() - new Date(ci).getTime()) / (1000 * 60 * 60 * 24)));
-
 const dateOnly = (v: string) => (v || '').slice(0, 10);
-
-export const matchesGuestCriteria = (
-  loyalty: GuestLoyaltyInfo,
-  nationality: string | null,
-  c: TargetCriteria,
-) => {
-  if (c.min_stays && c.min_stays > 1 && loyalty.stays < c.min_stays) return false;
-  if (c.loyalty_levels && c.loyalty_levels.length > 0 && !c.loyalty_levels.includes(loyalty.level)) return false;
-  if (c.vip_only && !loyalty.vip) return false;
-  if (c.nationality && (nationality || '').toUpperCase() !== c.nationality.toUpperCase()) return false;
-  return true;
-};
-
-export const matchesBookingCriteria = (b: { number_of_children: number | null; nights: number }, c: TargetCriteria) => {
-  if (c.has_children && (b.number_of_children || 0) === 0) return false;
-  if (c.min_nights && b.nights < c.min_nights) return false;
-  return true;
-};
 
 async function loadActionData(action: MarketingAction, loyaltySettings: GuestLoyaltySettings): Promise<ActionData> {
   const today = todayISO();
@@ -262,28 +242,28 @@ async function loadActionData(action: MarketingAction, loyaltySettings: GuestLoy
   const { data: raw, error } = await supabase
     .from('bookings')
     .select(`
-      id, guest_id, guest_name, guest_email, nationality,
+      id, guest_id,
       check_in, check_out, number_of_guests, number_of_children,
       status, booking_amount, external_rating, normalized_rating, platform,
-      guests!bookings_guest_id_fkey(name, email, nationality, is_flagged),
+      guests!bookings_guest_id_fkey(id, name, email, nationality, is_flagged),
       houses!bookings_house_id_fkey!inner(id, name, rental_type)
     `)
     .eq('houses.rental_type', 'tourist')
-    .neq('status', 'cancelled');
+    .neq('status', 'cancelled')
+    .not('guest_id', 'is', null);
   if (error) throw error;
 
-  const loyaltyMap = buildGuestLoyaltyMap((raw || []) as any[], loyaltySettings);
+  const loyaltyMap = buildGuestLoyaltyMap(raw || [], loyaltySettings);
 
-  const all: ActionBooking[] = (raw || []).map((b: any) => {
-    const key = guestKeyOf(b);
+  const all: ActionBooking[] = (raw || []).map((b) => {
     return {
       id: b.id,
       guest_id: b.guest_id,
-      guest_key: key,
-      guest_name: b.guests?.name || b.guest_name || 'Unbekannt',
-      guest_email: b.guests?.email || b.guest_email || null,
+      guest_key: b.guest_id,
+      guest_name: getGuestName(b),
+      guest_email: getGuestEmail(b),
       is_flagged: !!b.guests?.is_flagged,
-      nationality: b.guests?.nationality ?? b.nationality ?? null,
+      nationality: getGuestNationality(b),
       check_in: b.check_in,
       check_out: b.check_out,
       nights: nightsBetween(b.check_in, b.check_out),
@@ -296,16 +276,11 @@ async function loadActionData(action: MarketingAction, loyaltySettings: GuestLoy
       platform: b.platform,
       houses: b.houses ? { id: b.houses.id, name: b.houses.name } : null,
       house_name: b.houses?.name || 'Unbekannt',
-      loyalty: loyaltyMap.get(key) || { stays: 0, revenue: 0, level: 'new', vip: false },
+      loyalty: loyaltyMap.get(b.guest_id) || EMPTY_LOYALTY,
     };
   });
 
-  const inPeriod = (b: ActionBooking) => {
-    const ci = dateOnly(b.check_in);
-    if (action.start_date && ci < action.start_date) return false;
-    if (action.end_date && ci > action.end_date) return false;
-    return true;
-  };
+  const inPeriod = (b: ActionBooking) => isInActionPeriod(b.check_in, action);
 
   const matches = all.filter(
     (b) => matchesGuestCriteria(b.loyalty, b.nationality, criteria) && matchesBookingCriteria(b, criteria),
