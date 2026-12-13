@@ -14,6 +14,8 @@ import { useGuestSegments, GuestSegmentData } from '@/hooks/useGuests';
 import { supabase } from '@/integrations/supabase/client';
 import { openEmail } from '@/lib/mailtoHelper';
 import { logCommunication } from '@/hooks/useGuestCommunications';
+import { useGuestLoyaltySettings } from '@/hooks/useSystemSettings';
+import { matchesGuestSegment, withLoyaltyDefaults } from '@/lib/guestLoyalty';
 
 const GuestCommunication = () => {
   const [selectedTemplate, setSelectedTemplate] = useState('');
@@ -32,6 +34,10 @@ const GuestCommunication = () => {
 
   // Use the centralized guest segments hook
   const { data: segmentData } = useGuestSegments();
+  // VIP/Stammgast nach den Einstellungen "Treuestufen & VIP" (13.12.2026) –
+  // dieselbe Regel wie Segmente-Seite, Gästeliste und Marketing-Aktionen.
+  const { data: rawLoyalty } = useGuestLoyaltySettings();
+  const loyalty = withLoyaltyDefaults(rawLoyalty);
 
   const getGuestEmailsForSegment = (segment: string): string[] => {
     if (!segmentData?.allGuests) return [];
@@ -40,11 +46,9 @@ const GuestCommunication = () => {
     
     switch (segment) {
       case 'vip':
-        return guests.filter(g => g.total_revenue >= 2000).map(g => g.guest_email!);
       case 'returning':
-        return guests.filter(g => g.stay_count >= 2 && g.total_revenue < 2000).map(g => g.guest_email!);
       case 'new':
-        return guests.filter(g => g.stay_count === 1).map(g => g.guest_email!);
+        return guests.filter(g => matchesGuestSegment(g, segment, loyalty)).map(g => g.guest_email!);
       case 'recent':
         const threeMonthsAgo = new Date();
         threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);
@@ -61,11 +65,9 @@ const GuestCommunication = () => {
     
     switch (segment) {
       case 'vip':
-        return guests.filter(g => g.total_revenue >= 2000).length;
       case 'returning':
-        return guests.filter(g => g.stay_count >= 2 && g.total_revenue < 2000).length;
       case 'new':
-        return guests.filter(g => g.stay_count === 1).length;
+        return guests.filter(g => matchesGuestSegment(g, segment, loyalty)).length;
       case 'recent':
         const threeMonthsAgo = new Date();
         threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);

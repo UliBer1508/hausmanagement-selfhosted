@@ -444,8 +444,28 @@ Hook `useGuestLoyaltySettings()` in `useSystemSettings.ts`. Gezählt werden alle
 nicht stornierten Ferienbuchungen eines Gastes (auch künftige), Schlüssel
 **nur `guest_id`**. Genutzt von `useGuests` (Abzeichen in `GuestList`),
 `useGuestSegments` (`GuestSegments`, inkl. Stufenverteilung), `useMarketingActions`
-und `useBookingMarketingActions`. **Nicht** davon erfasst: `RebookingCampaign.tsx`
-hat noch eine eigene Einteilung high/medium/low nach Aufenthalten.
+und `useBookingMarketingActions`.
+
+**Alle Stellen, die „Stammgast“, „VIP“ oder eine Treuestufe zeigen oder zählen**
+(Stand 13.12.2026, alle über `lib/guestLoyalty.ts` + Einstellungen). Wer die
+Regel ändert, prüft genau diese Liste:
+| Stelle | Was | Helfer |
+|---|---|---|
+| `Guests/GuestSegments.tsx` | Segmente, Stufenverteilung | `useGuestSegments` |
+| `Guests/GuestCommunication.tsx` | Kacheln + Zielgruppe „E-Mail versenden“ | `matchesGuestSegment` |
+| `Guests/GuestPersonalization.tsx` | Zielgruppe KI-Mail | `matchesGuestSegment`, `describeGuestSegment` |
+| `Guests/GuestList.tsx` / `GuestOverview.tsx` | Abzeichen, Filter „Stammgäste“ | `useGuests` (`loyalty_level`, `is_vip`, `category`) |
+| `Guests/GuestStats.tsx` | Wiederkehr-Rate | `useGuestStatsWithYear` → `isReturningGuest` |
+| `Guests/RebookingCampaign.tsx` | VIP-Abzeichen, Stufe für KI | `isVipGuest`, `computeLoyaltyLevel` |
+| `Guests/GuestManagement.tsx` | CSV-Export (Status, Treuestufe, VIP) | `isReturningGuest` u. a. |
+| `Bookings/BookingCard.tsx`, `Bookings/BookingOverviewFixed.tsx` | Abzeichen „Stammgast“ | `getGuestCategory(…, minStays)` |
+| Marketing-Aktionen, Kontakt-Banner | Zielgruppe | `lib/marketingCriteria.ts` |
+| Edge Function `generate-personalized-email` | Text zur Stufe im Prompt | bekommt `loyalty_level` vom Frontend |
+
+Begriffe: **Stammgast** = wiederkehrend (ab „min. Aufenthalte“ der Stufe
+Stammgast, mind. 2) – unabhängig von der Stufe, umfasst also auch Gold,
+Platinum und VIP. **Treuestufe** = genau eine von Neu/Stammgast/Gold/Platinum.
+**VIP** = eigene Regel (Aufenthalte + Umsatz).
 
 **Marketing-Aktionen (überarbeitet 13.12.2026):** `CreateActionDialog` bietet
 zusätzlich „Nur VIP" und Treuestufen als Kriterien (`target_criteria.vip_only`,

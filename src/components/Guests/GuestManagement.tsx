@@ -17,12 +17,16 @@ import { useGuestDuplicates } from '@/hooks/useGuestDuplicates';
 import RebookingCampaign from './RebookingCampaign';
 // Etappe 4: Gastfelder aus der guests-Relation (siehe guestHelpers.ts)
 import { withGuestData } from '@/lib/guestHelpers';
+import { useGuestLoyaltySettings } from '@/hooks/useSystemSettings';
+import { LOYALTY_LABELS, computeLoyaltyLevel, isReturningGuest, isVipGuest, withLoyaltyDefaults } from '@/lib/guestLoyalty';
 
 const GuestManagement = () => {
   const [activeTab, setActiveTab] = useState('overview');
   const [duplicatesDialogOpen, setDuplicatesDialogOpen] = useState(false);
   
   const { data: duplicateGroups } = useGuestDuplicates();
+  const { data: rawLoyalty } = useGuestLoyaltySettings();
+  const loyalty = withLoyaltyDefaults(rawLoyalty);
   const duplicateCount = duplicateGroups?.reduce((sum, g) => sum + g.guests.length, 0) || 0;
 
   const handleExportCSV = async () => {
@@ -99,7 +103,9 @@ const GuestManagement = () => {
         'Gesamtumsatz (€)',
         'Letzter Aufenthalt',
         'Durchschnittliche Gästeanzahl',
-        'Status'
+        'Status',
+        'Treuestufe',
+        'VIP'
       ];
 
       const csvRows = [
@@ -113,7 +119,9 @@ const GuestManagement = () => {
           guest.total_revenue,
           guest.last_stay ? new Date(guest.last_stay).toLocaleDateString('de-DE') : '',
           guest.avg_guests,
-          guest.stay_count > 1 ? 'Stammgast' : 'Neuer Gast'
+          isReturningGuest(guest.stay_count, loyalty) ? 'Stammgast' : 'Neuer Gast',
+          LOYALTY_LABELS[computeLoyaltyLevel(guest.stay_count, guest.total_revenue, loyalty)],
+          isVipGuest(guest.stay_count, guest.total_revenue, loyalty) ? 'ja' : 'nein'
         ].join(','))
       ];
 
