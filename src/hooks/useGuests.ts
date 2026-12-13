@@ -5,6 +5,7 @@ import { todayISO } from '@/lib/dateHelpers';
 import { useGuestLoyaltySettings } from '@/hooks/useSystemSettings';
 import {
   computeLoyaltyLevel,
+  isReturningGuest,
   isVipGuest,
   withLoyaltyDefaults,
   type LoyaltyLevel,
@@ -99,7 +100,7 @@ export const useGuests = (filters: GuestFilters = {}) => {
             ? upcomingBookings[upcomingBookings.length - 1] 
             : null,
           stay_count: stayCount,
-          category: stayCount > 1 ? 'returning' : 'new',
+          category: isReturningGuest(stayCount, loyalty) ? 'returning' : 'new',
           // Treuestufe + VIP aus den Einstellungen (src/lib/guestLoyalty.ts)
           loyalty_level: computeLoyaltyLevel(stayCount, totalRevenue, loyalty),
           is_vip: isVipGuest(stayCount, totalRevenue, loyalty),
@@ -164,8 +165,11 @@ export const useGuests = (filters: GuestFilters = {}) => {
 
 // Helper hook to get guest statistics with year filter
 export const useGuestStatsWithYear = (selectedYear?: number) => {
+  const { data: rawLoyalty, isLoading: loyaltyLoading } = useGuestLoyaltySettings();
+  const loyalty = withLoyaltyDefaults(rawLoyalty);
   return useQuery({
-    queryKey: ['guest-stats-by-year', selectedYear],
+    queryKey: ['guest-stats-by-year', selectedYear, loyalty],
+    enabled: !loyaltyLoading,
     queryFn: async () => {
       // Load ALL bookings to determine available years and TOTAL bookings per guest (for returning rate)
       const { data: allBookings, error: allBookingsError } = await supabase
@@ -216,7 +220,7 @@ export const useGuestStatsWithYear = (selectedYear?: number) => {
 
       // Returning guests: From guests in selected year, how many have 2+ bookings TOTAL (across all years)?
       const returningGuests = [...guestIdsInYear].filter(
-        guestId => (totalBookingsPerGuest.get(guestId as string) || 0) >= 2
+        guestId => isReturningGuest(totalBookingsPerGuest.get(guestId as string) || 0, loyalty)
       ).length;
 
       // Revenue and stay duration for selected year
@@ -434,7 +438,7 @@ export const useGuestSegments = () => {
       const allGuests = Array.from(guestMap.values()).filter(g => g.stay_count > 0);
 
       // Segment-Kriterien kommen aus den Einstellungen "Treuestufen & VIP"
-      const returningThreshold = loyalty.returning.min_stays;
+      const returningThreshold = Math.max(2, loyalty.returning.min_stays);
 
       // VIP: eigene Regel (Aufenthalte + Umsatz), siehe guestLoyalty.ts
       const vipGuests = allGuests.filter(g => g.is_vip);

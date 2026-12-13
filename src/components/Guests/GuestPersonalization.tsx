@@ -13,6 +13,8 @@ import { useToast } from '@/hooks/use-toast';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Separator } from '@/components/ui/separator';
 import { useGuestSegments } from '@/hooks/useGuests';
+import { useGuestLoyaltySettings } from '@/hooks/useSystemSettings';
+import { describeGuestSegment, matchesGuestSegment, withLoyaltyDefaults } from '@/lib/guestLoyalty';
 import { supabase } from '@/integrations/supabase/client';
 
 interface GuestPersonalizationProps {
@@ -45,6 +47,9 @@ const GuestPersonalization = ({ onSendPersonalizedMessage }: GuestPersonalizatio
 
   // Use the centralized guest segments hook (includes tourist filter!)
   const { data: segmentData } = useGuestSegments();
+  // VIP/Stammgast nach den Einstellungen "Treuestufen & VIP" (13.12.2026)
+  const { data: rawLoyalty } = useGuestLoyaltySettings();
+  const loyalty = withLoyaltyDefaults(rawLoyalty);
 
   const getFilteredGuests = (segment: string) => {
     if (!segmentData?.allGuests) return [];
@@ -58,11 +63,9 @@ const GuestPersonalization = ({ onSendPersonalizedMessage }: GuestPersonalizatio
         return found ? [found] : [];
       }
       case 'vip':
-        return segmentData.allGuests.filter(g => g.total_revenue >= 2000);
       case 'returning':
-        return segmentData.allGuests.filter(g => g.stay_count >= 2 && g.total_revenue < 2000);
       case 'new':
-        return segmentData.allGuests.filter(g => g.stay_count === 1);
+        return segmentData.allGuests.filter(g => matchesGuestSegment(g, segment, loyalty));
       default:
         return segmentData.allGuests;
     }
@@ -244,13 +247,9 @@ const GuestPersonalization = ({ onSendPersonalizedMessage }: GuestPersonalizatio
           : 'Bitte wählen Sie einen Gast aus';
         break;
       case 'vip':
-        description = 'Hochwertige Gäste mit über €2000 Gesamtumsatz';
-        break;
       case 'returning':
-        description = 'Stammgäste mit mehreren Buchungen';
-        break;
       case 'new':
-        description = 'Neukunden mit erster Buchung';
+        description = describeGuestSegment(segment, loyalty);
         break;
       default:
         description = 'Alle Gäste mit E-Mail-Adresse';

@@ -90,6 +90,13 @@ export function computeLoyaltyLevel(stays: number, revenue: number, settings: Gu
   return 'new';
 }
 
+// Stammgast im Sinne von "wiederkehrend": erreicht die Aufenthalte der
+// Stufe Stammgast (Standard 2). Gilt UNABHÄNGIG von der Treuestufe – ein
+// Gold-/Platinum-Gast mit 2 Aufenthalten ist ebenfalls Stammgast.
+export function isReturningGuest(stays: number, settings: GuestLoyaltySettings): boolean {
+  return stays >= Math.max(2, settings.returning.min_stays);
+}
+
 export function isVipGuest(stays: number, revenue: number, settings: GuestLoyaltySettings): boolean {
   return stays > 0 && reaches(stays, revenue, settings.vip);
 }
@@ -144,4 +151,46 @@ export function buildGuestLoyaltyMap(
     });
   });
   return result;
+}
+
+// ---------------------------------------------------------------------------
+// Segmente für E-Mail-Versand (Kommunikation, Personalisierung) – 13.12.2026
+// ---------------------------------------------------------------------------
+// Vorher rechneten GuestCommunication.tsx und GuestPersonalization.tsx mit
+// eigenen festen Werten (VIP = Umsatz ≥ 2.000 € ohne Aufenthaltsprüfung,
+// Stammgast = ≥ 2 Aufenthalte UND < 2.000 € → zeigte 0 Stammgäste).
+// Jetzt: dieselbe Regel wie Segmente-Seite und Gästeliste.
+//   vip       = VIP-Regel aus den Einstellungen
+//   returning = alle wiederkehrenden Gäste (inkl. VIP, Gold, Platinum)
+//   new       = Gäste unter der Stammgast-Grenze
+export type GuestSegmentKey = 'all' | 'vip' | 'returning' | 'new';
+
+export function matchesGuestSegment(
+  g: { stay_count: number; total_revenue: number },
+  segment: GuestSegmentKey | string,
+  settings: GuestLoyaltySettings,
+): boolean {
+  switch (segment) {
+    case 'vip':
+      return isVipGuest(g.stay_count, g.total_revenue, settings);
+    case 'returning':
+      return isReturningGuest(g.stay_count, settings);
+    case 'new':
+      return g.stay_count > 0 && !isReturningGuest(g.stay_count, settings);
+    default:
+      return true;
+  }
+}
+
+export function describeGuestSegment(segment: GuestSegmentKey | string, settings: GuestLoyaltySettings): string {
+  switch (segment) {
+    case 'vip':
+      return `VIP-Gäste: ${describeThreshold(settings.vip)}`;
+    case 'returning':
+      return `Stammgäste: ab ${Math.max(2, settings.returning.min_stays)} Aufenthalten (inkl. VIP, Gold, Platinum)`;
+    case 'new':
+      return 'Gäste mit erstem Aufenthalt';
+    default:
+      return 'Alle Gäste';
+  }
 }

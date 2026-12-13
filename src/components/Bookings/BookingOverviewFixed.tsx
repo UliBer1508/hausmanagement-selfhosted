@@ -40,6 +40,8 @@ import EditBookingDialog from './EditBookingDialog';
 import { withGuestData } from '@/lib/guestHelpers';
 import { getGuestName, getGuestNationality } from '@/lib/guestHelpers';
 import { useGuestStayCounts, getGuestCategory } from '@/hooks/useGuestStayCounts';
+import { useGuestLoyaltySettings } from '@/hooks/useSystemSettings';
+import { withLoyaltyDefaults } from '@/lib/guestLoyalty';
 import { getCountryName } from '@/lib/countries';
 import NotesQuickDialog from '@/components/shared/NotesQuickDialog';
 
@@ -83,6 +85,8 @@ const BookingOverviewFixed = ({ autoOpenBookingId, onBookingOpened }: BookingOve
   // Stammgast-Erkennung: gemeinsame Quelle mit BookingCard.tsx
   // (keine zweite Zaehl-Logik, siehe CODE-INDEX Abschnitt 3 "Doppelgaenger").
   const { data: stayCounts } = useGuestStayCounts();
+  const { data: rawLoyalty } = useGuestLoyaltySettings();
+  const returningMinStays = withLoyaltyDefaults(rawLoyalty).returning.min_stays;
 
   const handleSaveNotes = async (val: string) => {
     if (!notesBooking) return;
@@ -983,7 +987,7 @@ const BookingOverviewFixed = ({ autoOpenBookingId, onBookingOpened }: BookingOve
                           )}
                         </h4>
                         {stayCounts && (
-                          getGuestCategory(stayCounts, booking) === 'returning' ? (
+                          getGuestCategory(stayCounts, booking, returningMinStays) === 'returning' ? (
                             <Badge variant="default" className="bg-green-100 text-green-800 text-[10px] px-1.5 py-0">Stammgast</Badge>
                           ) : (
                             <Badge variant="outline" className="bg-blue-100 text-blue-800 text-[10px] px-1.5 py-0">Neuer Gast</Badge>

@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useGuestStatsWithYear } from '@/hooks/useGuests';
+import { useGuestLoyaltySettings } from '@/hooks/useSystemSettings';
+import { withLoyaltyDefaults } from '@/lib/guestLoyalty';
 
 const GuestStats = () => {
   const currentYear = new Date().getFullYear();
@@ -10,6 +12,8 @@ const GuestStats = () => {
   const { data, isLoading } = useGuestStatsWithYear(selectedYear);
   const stats = data?.stats;
   const availableYears = data?.availableYears || [currentYear];
+  const { data: rawLoyalty } = useGuestLoyaltySettings();
+  const returningMin = Math.max(2, withLoyaltyDefaults(rawLoyalty).returning.min_stays);
 
   if (isLoading) {
     return (
@@ -65,7 +69,7 @@ const GuestStats = () => {
           <CardContent>
             <div className="text-2xl font-bold">{stats?.returningRate || 0}%</div>
             <p className="text-xs text-muted-foreground">
-              {stats?.returningGuests || 0} Stammgäste (2+ Buchungen)
+              {stats?.returningGuests || 0} Stammgäste ({returningMin}+ Buchungen)
             </p>
           </CardContent>
         </Card>

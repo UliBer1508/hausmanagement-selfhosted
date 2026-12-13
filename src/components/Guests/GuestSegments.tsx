@@ -182,7 +182,7 @@ const GuestSegments = () => {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Heart className="h-5 w-5 text-red-500" />
-              Stammgäste ({loyalty.returning.min_stays}+ Aufenthalte)
+              Stammgäste ({Math.max(2, loyalty.returning.min_stays)}+ Aufenthalte)
             </CardTitle>
             <div className="text-sm text-muted-foreground">
               Wiederkehrende Gäste mit Loyalitätspotential

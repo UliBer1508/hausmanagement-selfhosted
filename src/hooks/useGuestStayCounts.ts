@@ -47,12 +47,15 @@ export const useGuestStayCounts = () => {
  */
 export const getGuestCategory = (
   counts: Map<string, number> | undefined,
-  booking: GuestKeyInput | null | undefined
+  booking: GuestKeyInput | null | undefined,
+  // Ab wie vielen Aufenthalten (inkl. dieser Buchung) ein Gast Stammgast ist.
+  // Quelle: Einstellungen → Treuestufen & VIP (13.12.2026), Standard 2.
+  minStays: number = 2,
 ): 'new' | 'returning' => {
   if (!counts || !booking) return 'new';
   const key = getGuestKey(booking);
   if (!key) return 'new';
   const total = counts.get(key) ?? 0;
-  // total inkl. aktueller Buchung; vorherige Aufenthalte = total - 1
-  return total - 1 >= 1 ? 'returning' : 'new';
+  // total inkl. aktueller Buchung
+  return total >= Math.max(2, minStays) ? 'returning' : 'new';
 };

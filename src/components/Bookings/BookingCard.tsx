@@ -9,6 +9,8 @@ import EditBookingDialog from './EditBookingDialog';
 import { BookingWithHouse } from '@/types';
 import { getGuestName } from '@/lib/guestHelpers';
 import { useGuestStayCounts, getGuestCategory } from '@/hooks/useGuestStayCounts';
+import { useGuestLoyaltySettings } from '@/hooks/useSystemSettings';
+import { withLoyaltyDefaults } from '@/lib/guestLoyalty';
 import NotesQuickDialog from '@/components/shared/NotesQuickDialog';
 import ChangedByLine from '@/components/shared/ChangedByLine';
 import { supabase } from '@/integrations/supabase/client';
@@ -23,7 +25,8 @@ interface BookingCardProps {
 
 const BookingCard = ({ booking, colorVariant, onBookingUpdated }: BookingCardProps) => {
   const { data: stayCounts } = useGuestStayCounts();
-  const category = getGuestCategory(stayCounts, booking);
+  const { data: rawLoyalty } = useGuestLoyaltySettings();
+  const category = getGuestCategory(stayCounts, booking, withLoyaltyDefaults(rawLoyalty).returning.min_stays);
   const [editOpen, setEditOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const [savingNotes, setSavingNotes] = useState(false);

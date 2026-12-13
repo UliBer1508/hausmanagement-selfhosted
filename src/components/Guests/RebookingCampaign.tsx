@@ -24,7 +24,8 @@ import {
   GuestRebookingData,
 } from '@/hooks/useRebookingScore';
 import { supabase } from '@/integrations/supabase/client';
-import { useContactSettings, ContactSettings } from '@/hooks/useSystemSettings';
+import { useContactSettings, ContactSettings, useGuestLoyaltySettings } from '@/hooks/useSystemSettings';
+import { computeLoyaltyLevel, isVipGuest, withLoyaltyDefaults } from '@/lib/guestLoyalty';
 import { Input } from '@/components/ui/input';
 import { replacePlaceholders } from '@/lib/emailPlaceholders';
 
@@ -133,6 +134,8 @@ function OfferDialog({ guest, open, onOpenChange }: OfferDialogProps) {
   const [approved, setApproved] = useState(false);
   const { toast } = useToast();
   const sendOffer = useSendRebookingOffer();
+  const { data: rawLoyalty } = useGuestLoyaltySettings();
+  const loyalty = withLoyaltyDefaults(rawLoyalty);
 
   // Offer config – AI may ONLY use what the user enters here
   const [discountPercent, setDiscountPercent] = useState<string>('');
@@ -194,7 +197,8 @@ function OfferDialog({ guest, open, onOpenChange }: OfferDialogProps) {
             total_revenue: guest.total_revenue,
             average_stay_duration: guest.avg_stay_nights,
             preferred_seasons: guest.preferred_season ? [guest.preferred_season] : [],
-            loyalty_level: guest.stay_count >= 3 ? 'high' : guest.stay_count >= 2 ? 'medium' : 'low',
+            // Treuestufe nach Einstellungen (13.12.2026; vorher eigene Stufen high/medium/low)
+            loyalty_level: computeLoyaltyLevel(guest.stay_count, guest.total_revenue, loyalty),
             last_house: guest.last_house,
             months_away: guest.months_since_last_stay,
             bookings: [],
@@ -513,6 +517,8 @@ interface GuestRowProps {
 }
 
 function GuestRow({ guest, onOffer }: GuestRowProps) {
+  const { data: rawLoyalty } = useGuestLoyaltySettings();
+  const isVip = isVipGuest(guest.stay_count, guest.total_revenue, withLoyaltyDefaults(rawLoyalty));
   const urgency = {
     critical: 'border-l-red-400',
     at_risk: 'border-l-amber-400',
@@ -530,7 +536,7 @@ function GuestRow({ guest, onOffer }: GuestRowProps) {
               {guest.nationality && (
                 <Badge variant="outline" className="text-xs font-normal">{guest.nationality}</Badge>
               )}
-              {guest.stay_count >= 3 && (
+              {isVip && (
                 <Badge className="text-xs bg-yellow-500/10 text-yellow-700 border-yellow-500/20">VIP</Badge>
               )}
             </div>
