@@ -1796,7 +1796,7 @@ Basis: `use-toast`, `use-mobile`.
 Fallback), `guestKeyHelpers` (`getGuestKey()`: `guest_id` > `guest_email` >
 `guest_name` — Schlüssel für Gast-Gruppierung, siehe Abschnitt 2b), `dateHelpers`,
 `holidayCalendar`, `schoolHolidays`, `linenCalculation`, `linenOrderHelpers`,
-`linenMigration`, `mailtoHelper`, `nameNormalization`, `platformMarkup`
+`linenMigration`, `mailtoHelper`, `nameNormalization` (**13.12.2026:** `stripSalutation()` entfernt Anreden wie „Herr"/„Frau" vor jedem Gast-Namensvergleich; genutzt von `CreateBookingForm` und `useGuestDuplicates`; DB-Spiegel `strip_anrede()` in SQL 88), `platformMarkup`
 (**NEU 12.09.2026** — Auszahlung ↔ Verkaufspreis je Plattform; Spiegel in
 `supabase/functions/_shared/platformMarkup.ts`), `ratingHelpers`,
 `utilityStatementPdf`, `utils` (`cn()`).

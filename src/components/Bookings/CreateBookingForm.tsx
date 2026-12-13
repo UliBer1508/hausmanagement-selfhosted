@@ -13,6 +13,7 @@ import { useUpdateServiceTask } from '@/hooks/useServiceTasks';
 import { Booking, BookingWithHouse } from '@/types';
 import { normalizeRating, getMaxRatingForPlatform } from '@/lib/ratingHelpers';
 import { COUNTRIES } from '@/lib/countries';
+import { stripSalutation } from '@/lib/nameNormalization';
 import { GuestSuggestions } from './GuestSuggestions';
 import BookingChargesPanel from './BookingChargesPanel';
 import useBelegungspruefung, { type BelegungsTreffer } from '@/hooks/useBelegungspruefung';
@@ -511,6 +512,11 @@ const CreateBookingForm = ({ mode = 'create', initialData, onSuccess, onCancel, 
       // Phase II: Gast erstellen oder finden (verbesserte Duplikat-Erkennung)
       let guestId: string | null = null;
 
+      // Anrede ("Herr", "Frau", "Mr" ...) ist kein Namensbestandteil. Ohne
+      // diese Bereinigung fand die Kaskade "Herr Kossin" nicht als "Kossin"
+      // und legte einen Doppelgast an (Befund 13.12.2026, Belvilla).
+      const guestName = stripSalutation(data.guest_name);
+
       // BEARBEITEN-MODUS: bestehende Zuordnung NICHT neu ermitteln.
       //
       // WARUM (Befund 12.08.2026, Konzept-Gastdaten-Entdopplung Etappe 2):
@@ -549,7 +555,7 @@ const CreateBookingForm = ({ mode = 'create', initialData, onSuccess, onCancel, 
         const { data: existingGuests } = await supabase
           .from('guests')
           .select('id, phone')
-          .ilike('name', data.guest_name.trim());
+          .ilike('name', guestName);
         
         // Prüfe ob Telefonnummer ähnlich ist (normalisiert)
         if (existingGuests && existingGuests.length > 0) {
@@ -573,7 +579,7 @@ const CreateBookingForm = ({ mode = 'create', initialData, onSuccess, onCancel, 
         const { data: existingGuests } = await supabase
           .from('guests')
           .select('id')
-          .ilike('name', data.guest_name.trim())
+          .ilike('name', guestName)
           .eq('nationality', data.nationality)
           .order('created_at', { ascending: true })
           .limit(1);
@@ -589,7 +595,7 @@ const CreateBookingForm = ({ mode = 'create', initialData, onSuccess, onCancel, 
         const { data: existingGuests } = await supabase
           .from('guests')
           .select('id')
-          .ilike('name', data.guest_name.trim())
+          .ilike('name', guestName)
           .order('created_at', { ascending: true })
           .limit(1);
         
@@ -602,7 +608,7 @@ const CreateBookingForm = ({ mode = 'create', initialData, onSuccess, onCancel, 
       // Aktualisiere gefundenen Gast mit neuen/besseren Daten
       if (guestId) {
         const updateData: Record<string, unknown> = {
-          name: data.guest_name.trim(),
+          name: guestName,
           updated_at: new Date().toISOString(),
         };
         // Nur setzen wenn vorhanden (nicht überschreiben mit null)
@@ -620,11 +626,11 @@ const CreateBookingForm = ({ mode = 'create', initialData, onSuccess, onCancel, 
       
       // Erstelle neuen Gast falls nicht gefunden
       if (!guestId) {
-        console.log('📝 Erstelle neuen Gast:', data.guest_name);
+        console.log('📝 Erstelle neuen Gast:', guestName);
         const { data: newGuest, error: guestError } = await supabase
           .from('guests')
           .insert({
-            name: data.guest_name.trim(),
+            name: guestName,
             email: data.guest_email || null,
             phone: data.guest_phone || null,
             nationality: (data.nationality && data.nationality !== 'none' && data.nationality !== '') ? data.nationality : null,
@@ -660,7 +666,7 @@ const CreateBookingForm = ({ mode = 'create', initialData, onSuccess, onCancel, 
         number_of_children: data.number_of_children,
         check_in: data.check_in.toISOString(),
         check_out: data.check_out.toISOString(),
-        guest_name: data.guest_name.trim(),
+        guest_name: guestName,
         guest_email: data.guest_email || null,
         guest_phone: data.guest_phone || null,
         nationality: (data.nationality && data.nationality !== 'none' && data.nationality !== '') ? data.nationality : null,

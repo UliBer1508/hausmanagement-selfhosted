@@ -1,9 +1,32 @@
 /**
+ * Entfernt eine führende Anrede aus einem Gastnamen.
+ *
+ * WARUM (Befund 13.12.2026): Belvilla liefert Namen wie "Herr Kossin". Die
+ * Gast-Zuordnung verglich den Namen wörtlich, fand den Bestandsgast "Kossin"
+ * nicht und legte einen zweiten Gast an — der Stammgast erschien als
+ * "Neuer Gast". Die Anrede ist kein Namensbestandteil und wird deshalb vor
+ * jedem Vergleich und vor dem Speichern entfernt.
+ *
+ * Titel wie "Dr." bleiben bewusst erhalten (Namensbestandteil laut Pass).
+ * Spiegel in der DB: public.strip_anrede() (supabase/SQL/88_...).
+ */
+const SALUTATION_PATTERN =
+  /^\s*(?:(?:herr|herrn|frau|hr\.?|fr\.?|mr\.?|mrs\.?|ms\.?|mme\.?|familie|fam\.?|family|signor|signora|sig\.?|sig\.ra|dhr\.?|mevr\.?|&)\s+)+/i;
+
+export const stripSalutation = (name: string): string => {
+  const trimmed = (name ?? '').trim();
+  const stripped = trimmed.replace(SALUTATION_PATTERN, '').trim();
+  // Bestand nur die Anrede (z. B. "Herr"), lieber den Originaltext behalten
+  // als einen leeren Namen zu speichern.
+  return stripped || trimmed;
+};
+
+/**
  * Normalisiert deutsche Namen für Duplikat-Erkennung.
- * Wandelt Umlaute in ihre Zwei-Buchstaben-Äquivalente um.
+ * Entfernt die Anrede und wandelt Umlaute in ihre Zwei-Buchstaben-Äquivalente um.
  */
 export const normalizeGermanName = (name: string): string => {
-  return name
+  return stripSalutation(name)
     .toLowerCase()
     .trim()
     .replace(/ü/g, 'ue')

@@ -465,6 +465,26 @@ verlängert die Übergangsphase. Deshalb gehört Etappe 4 terminiert und nicht
 
 ---
 
+### Nachtrag 13.12.2026 — Anrede im Namen
+
+Befund: Die Belvilla-Buchung „Herr Kossin" (Wald Chalet, 27.02.–07.03.2027)
+wurde im Buchungsformular nicht dem Bestandsgast „Kossin" (März 2026)
+zugeordnet. Die Kaskade vergleicht Namen wörtlich (`ilike`), die Anrede
+machte den Treffer unmöglich → zweiter Gast, beide als „Neuer Gast".
+Die Doppelgast-Erkennung im Gäste-Tab fand das Paar aus demselben Grund
+nicht. Daten bereinigt (Buchung umgehängt, Duplikat gelöscht).
+
+Fix: `stripSalutation()` in `src/lib/nameNormalization.ts` vor allen
+Namensvergleichen im Formular und in `useGuestDuplicates`; neue Gäste werden
+ohne Anrede gespeichert. DB-Seite (`find_or_create_guest`, für Max, Import,
+Trigger): `supabase/SQL/88_gastname_ohne_anrede.sql`. Zusätzlich hängt
+`useMergeGuests` jetzt auch `guest_communications` um (FK steht auf
+`ON DELETE SET NULL`, der Verlauf ging beim Zusammenführen sonst verloren).
+
+Bewusst unverändert: Bei DE/AT/CH reicht der Name allein in
+`find_or_create_guest()` weiterhin nicht (Stufe 5). Das Formular hat diese
+Regel nicht — dieser Unterschied ist bekannt und nicht Teil dieses Fixes.
+
 ## 5c. Voraussetzungen für das Löschen der Kopiespalten (Etappe 6)
 
 Damit die Frage „können wir löschen?" beantwortbar wird, hier die vollständige,
