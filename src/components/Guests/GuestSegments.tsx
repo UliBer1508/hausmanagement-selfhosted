@@ -3,9 +3,20 @@ import { Badge } from '@/components/ui/badge';
 import { Target, Crown, Heart, TrendingUp, Star, UserPlus } from 'lucide-react';
 import { Progress } from '@/components/ui/progress';
 import { useGuestSegments } from '@/hooks/useGuests';
+import { useGuestLoyaltySettings } from '@/hooks/useSystemSettings';
+import {
+  LOYALTY_BADGE_CLASS,
+  LOYALTY_EMOJI,
+  LOYALTY_LABELS,
+  describeThreshold,
+  withLoyaltyDefaults,
+  type LoyaltyLevel,
+} from '@/lib/guestLoyalty';
 
 const GuestSegments = () => {
   const { data: segmentData, isLoading } = useGuestSegments();
+  const { data: rawLoyalty } = useGuestLoyaltySettings();
+  const loyalty = withLoyaltyDefaults(rawLoyalty);
 
   if (isLoading) {
     return (
@@ -106,6 +117,28 @@ const GuestSegments = () => {
         </Card>
       </div>
 
+      {/* Treuestufen-Verteilung */}
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm font-medium">Treuestufen</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            {(['new', 'returning', 'gold', 'platinum'] as LoyaltyLevel[]).map((lvl) => (
+              <div key={lvl} className="p-3 border rounded-lg">
+                <Badge variant="outline" className={LOYALTY_BADGE_CLASS[lvl]}>
+                  {LOYALTY_EMOJI[lvl]} {LOYALTY_LABELS[lvl]}
+                </Badge>
+                <div className="text-2xl font-bold mt-2">{segmentData.levelCounts?.[lvl] ?? 0}</div>
+                <p className="text-xs text-muted-foreground">
+                  {lvl === 'new' ? 'unter Stammgast-Grenze' : describeThreshold(loyalty[lvl])}
+                </p>
+              </div>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+
       {/* Segment Details */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* VIP Guests */}
@@ -113,10 +146,10 @@ const GuestSegments = () => {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Crown className="h-5 w-5 text-yellow-500" />
-              VIP Gäste (€2000+)
+              VIP Gäste
             </CardTitle>
             <div className="text-sm text-muted-foreground">
-              Hochwertige Stammkunden mit hohem Umsatzpotential
+              {describeThreshold(loyalty.vip)} · einstellbar unter Einstellungen → Treuestufen &amp; VIP
             </div>
           </CardHeader>
           <CardContent>
@@ -149,7 +182,7 @@ const GuestSegments = () => {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Heart className="h-5 w-5 text-red-500" />
-              Stammgäste (2+ Aufenthalte)
+              Stammgäste ({loyalty.returning.min_stays}+ Aufenthalte)
             </CardTitle>
             <div className="text-sm text-muted-foreground">
               Wiederkehrende Gäste mit Loyalitätspotential

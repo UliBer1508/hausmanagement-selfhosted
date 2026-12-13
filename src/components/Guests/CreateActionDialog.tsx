@@ -32,6 +32,15 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { useMarketingActions, MarketingAction } from '@/hooks/useMarketingActions';
+import { useGuestLoyaltySettings } from '@/hooks/useSystemSettings';
+import {
+  LOYALTY_EMOJI,
+  LOYALTY_LABELS,
+  LOYALTY_LEVELS,
+  describeThreshold,
+  withLoyaltyDefaults,
+  type LoyaltyLevel,
+} from '@/lib/guestLoyalty';
 
 const formSchema = z.object({
   name: z.string().min(1, 'Name ist erforderlich'),
@@ -44,6 +53,8 @@ const formSchema = z.object({
   min_stays: z.number().min(0).optional(),
   nationality: z.string().optional(),
   min_nights: z.number().min(0).optional(),
+  loyalty_levels: z.array(z.enum(['new', 'returning', 'gold', 'platinum'])).default([]),
+  vip_only: z.boolean().default(false),
 });
 
 type FormValues = z.infer<typeof formSchema>;
@@ -56,6 +67,8 @@ interface CreateActionDialogProps {
 
 const CreateActionDialog = ({ open, onOpenChange, editAction }: CreateActionDialogProps) => {
   const { createAction, updateAction } = useMarketingActions();
+  const { data: rawLoyalty } = useGuestLoyaltySettings();
+  const loyalty = withLoyaltyDefaults(rawLoyalty);
   const isEditing = !!editAction;
 
   const form = useForm<FormValues>({
@@ -70,6 +83,8 @@ const CreateActionDialog = ({ open, onOpenChange, editAction }: CreateActionDial
       min_stays: 0,
       nationality: '',
       min_nights: 0,
+      loyalty_levels: [],
+      vip_only: false,
     },
   });
 
@@ -86,6 +101,8 @@ const CreateActionDialog = ({ open, onOpenChange, editAction }: CreateActionDial
         min_stays: criteria.min_stays || 0,
         nationality: criteria.nationality || '',
         min_nights: criteria.min_nights || 0,
+        loyalty_levels: criteria.loyalty_levels || [],
+        vip_only: criteria.vip_only || false,
       });
     } else {
       form.reset({
@@ -98,6 +115,8 @@ const CreateActionDialog = ({ open, onOpenChange, editAction }: CreateActionDial
         min_stays: 0,
         nationality: '',
         min_nights: 0,
+        loyalty_levels: [],
+        vip_only: false,
       });
     }
   }, [editAction, open, form]);
@@ -109,6 +128,8 @@ const CreateActionDialog = ({ open, onOpenChange, editAction }: CreateActionDial
     if (values.min_stays && values.min_stays > 0) target_criteria.min_stays = values.min_stays;
     if (values.nationality) target_criteria.nationality = values.nationality;
     if (values.min_nights && values.min_nights > 0) target_criteria.min_nights = values.min_nights;
+    if (values.loyalty_levels && values.loyalty_levels.length > 0) target_criteria.loyalty_levels = values.loyalty_levels;
+    if (values.vip_only) target_criteria.vip_only = true;
 
     const actionData = {
       name: values.name,
@@ -130,7 +151,7 @@ const CreateActionDialog = ({ open, onOpenChange, editAction }: CreateActionDial
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {isEditing ? 'Aktion bearbeiten' : 'Neue Marketing-Aktion'}
@@ -240,6 +261,59 @@ const CreateActionDialog = ({ open, onOpenChange, editAction }: CreateActionDial
               <p className="text-xs text-muted-foreground">
                 Wählen Sie, welche Buchungen von dieser Aktion betroffen sind.
               </p>
+
+              <FormField
+                control={form.control}
+                name="vip_only"
+                render={({ field }) => (
+                  <FormItem className="flex flex-row items-start space-x-3 space-y-0">
+                    <FormControl>
+                      <Checkbox checked={field.value} onCheckedChange={field.onChange} />
+                    </FormControl>
+                    <div className="space-y-1 leading-none">
+                      <FormLabel className="font-normal">👑 Nur VIP-Gäste</FormLabel>
+                      <FormDescription className="text-xs">
+                        VIP = {describeThreshold(loyalty.vip)}
+                      </FormDescription>
+                    </div>
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="loyalty_levels"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel className="text-sm font-normal">🏅 Treuestufen (keine Auswahl = alle)</FormLabel>
+                    <div className="grid grid-cols-2 gap-2">
+                      {LOYALTY_LEVELS.map((lvl: LoyaltyLevel) => {
+                        const checked = (field.value || []).includes(lvl);
+                        return (
+                          <label key={lvl} className="flex items-start gap-2 rounded-md border p-2 cursor-pointer">
+                            <Checkbox
+                              checked={checked}
+                              onCheckedChange={(v) => {
+                                const cur = field.value || [];
+                                field.onChange(v ? [...cur, lvl] : cur.filter((x: LoyaltyLevel) => x !== lvl));
+                              }}
+                            />
+                            <span className="text-sm leading-tight">
+                              {LOYALTY_EMOJI[lvl]} {LOYALTY_LABELS[lvl]}
+                              <span className="block text-[11px] text-muted-foreground">
+                                {lvl === 'new' ? 'unter Stammgast-Grenze' : describeThreshold(loyalty[lvl])}
+                              </span>
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                    <FormDescription className="text-xs">
+                      Grenzwerte änderst du unter Einstellungen → Treuestufen &amp; VIP.
+                    </FormDescription>
+                  </FormItem>
+                )}
+              />
 
               <FormField
                 control={form.control}

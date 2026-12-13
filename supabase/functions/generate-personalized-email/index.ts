@@ -294,7 +294,7 @@ VARIANTEN:
 function getSegmentDescription(segment: string): string {
   switch (segment) {
     case 'vip':
-      return 'VIP-Gäste (Premium-Segment mit hohem Umsatz >€2000)';
+      return 'VIP-Gäste (Premium-Segment: Stammgäste mit hohem Umsatz, Grenzwerte in den Einstellungen)';
     case 'returning':
       return 'Stammgäste (Wiederkehrende Gäste mit mehreren Buchungen)';
     case 'new':

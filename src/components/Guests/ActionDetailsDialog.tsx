@@ -13,8 +13,13 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Users, CheckCircle, Clock, CalendarDays, Home, Baby, ClipboardList, BarChart3, Info, MessageSquareText } from 'lucide-react';
-import { MarketingAction, useAffectedBookings, useBookingActionTracking, useActionStats, TargetCriteria } from '@/hooks/useMarketingActions';
+import { useState } from 'react';
+import { Users, CheckCircle, Clock, CalendarDays, Home, Baby, ClipboardList, BarChart3, Info, MessageSquareText, Mail } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { MarketingAction, useActionData, useBookingActionTracking } from '@/hooks/useMarketingActions';
+import { getCriteriaLabels } from '@/lib/marketingCriteria';
+import { LOYALTY_BADGE_CLASS, LOYALTY_EMOJI, LOYALTY_LABELS } from '@/lib/guestLoyalty';
+import CampaignMailDialog from './CampaignMailDialog';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { formatRatingDisplay } from '@/lib/ratingHelpers';
 
@@ -25,10 +30,14 @@ interface ActionDetailsDialogProps {
 }
 
 const ActionDetailsDialog = ({ open, onOpenChange, action }: ActionDetailsDialogProps) => {
-  const { data: planningBookings, isLoading: isLoadingPlanning } = useAffectedBookings(action.id, action.target_criteria, 'planning');
-  const { data: evaluationBookings, isLoading: isLoadingEvaluation } = useAffectedBookings(action.id, action.target_criteria, 'evaluation');
-  const { data: stats, isLoading: isLoadingStats } = useActionStats(action.id, action.target_criteria);
+  const { data: actionData, isLoading } = useActionData(action);
+  const planningBookings = actionData?.planning;
+  const evaluationBookings = actionData?.evaluation;
+  const stats = actionData?.stats;
+  const isLoadingPlanning = isLoading;
+  const isLoadingEvaluation = isLoading;
   const { toggleActionApplied } = useBookingActionTracking();
+  const [mailOpen, setMailOpen] = useState(false);
 
   const getStatusBadge = (status: string) => {
     switch (status) {
@@ -41,15 +50,6 @@ const ActionDetailsDialog = ({ open, onOpenChange, action }: ActionDetailsDialog
       default:
         return null;
     }
-  };
-
-  const getCriteriaLabels = (criteria: TargetCriteria) => {
-    const labels: string[] = [];
-    if (criteria.has_children) labels.push('👨‍👩‍👧 Familien mit Kindern');
-    if (criteria.min_stays && criteria.min_stays > 1) labels.push(`🔄 Stammgäste (≥${criteria.min_stays})`);
-    if (criteria.nationality) labels.push(`🌍 ${criteria.nationality}`);
-    if (criteria.min_nights) labels.push(`🌙 Min. ${criteria.min_nights} Nächte`);
-    return labels.length > 0 ? labels : ['📋 Alle Buchungen'];
   };
 
   const handleToggleApplied = async (bookingId: string, currentValue: boolean) => {
@@ -74,13 +74,27 @@ const ActionDetailsDialog = ({ open, onOpenChange, action }: ActionDetailsDialog
         </DialogHeader>
 
         <div className="space-y-4">
-          {/* Criteria */}
-          <div className="flex flex-wrap gap-2">
+          {/* Criteria + Aktionen */}
+          <div className="flex flex-wrap items-center gap-2">
             {getCriteriaLabels(action.target_criteria).map((label, i) => (
               <Badge key={i} variant="outline">
                 {label}
               </Badge>
             ))}
+            <span className="text-xs text-muted-foreground">
+              Zeitraum {format(new Date(action.start_date), 'dd.MM.yy', { locale: de })}
+              {' – '}
+              {action.end_date ? format(new Date(action.end_date), 'dd.MM.yy', { locale: de }) : 'offen'}
+            </span>
+            <Button
+              size="sm"
+              className="ml-auto"
+              onClick={() => setMailOpen(true)}
+              disabled={!actionData || actionData.guests.length === 0}
+            >
+              <Mail className="h-4 w-4 mr-2" />
+              E-Mail an Zielgruppe ({actionData?.guests.length ?? 0})
+            </Button>
           </div>
 
           {/* Tabs for Planning and Evaluation */}
@@ -158,6 +172,12 @@ const ActionDetailsDialog = ({ open, onOpenChange, action }: ActionDetailsDialog
                               <div className="flex-1 min-w-0">
                                 <div className="flex items-center gap-2">
                                   <span className="font-medium truncate">{booking.guest_name}</span>
+                                  <Badge variant="outline" className={`text-xs ${LOYALTY_BADGE_CLASS[booking.loyalty.level]}`}>
+                                    {LOYALTY_EMOJI[booking.loyalty.level]} {LOYALTY_LABELS[booking.loyalty.level]} · {booking.loyalty.stays}x
+                                  </Badge>
+                                  {booking.loyalty.vip && (
+                                    <Badge variant="outline" className="text-xs bg-yellow-50 text-yellow-800">👑 VIP</Badge>
+                                  )}
                                   {hasChildren && (
                                     <Badge variant="outline" className="text-xs bg-purple-500/10 text-purple-600 border-purple-500/20">
                                       <Baby className="h-3 w-3 mr-1" />
@@ -172,12 +192,15 @@ const ActionDetailsDialog = ({ open, onOpenChange, action }: ActionDetailsDialog
                                   </span>
                                   <span className="flex items-center gap-1">
                                     <Home className="h-3 w-3" />
-                                    {(booking.houses as any)?.name || 'Unbekannt'}
+                                    {booking.house_name}
                                   </span>
                                   <span className="flex items-center gap-1">
                                     <Users className="h-3 w-3" />
                                     {booking.number_of_guests} Gäste
                                   </span>
+                                  {booking.trackingNotes && (
+                                    <span className="truncate">📝 {booking.trackingNotes}</span>
+                                  )}
                                 </div>
                               </div>
                             </div>
@@ -248,6 +271,12 @@ const ActionDetailsDialog = ({ open, onOpenChange, action }: ActionDetailsDialog
                               <div className="flex-1 min-w-0">
                                 <div className="flex items-center gap-2">
                                   <span className="font-medium truncate">{booking.guest_name}</span>
+                                  <Badge variant="outline" className={`text-xs ${LOYALTY_BADGE_CLASS[booking.loyalty.level]}`}>
+                                    {LOYALTY_EMOJI[booking.loyalty.level]} {LOYALTY_LABELS[booking.loyalty.level]} · {booking.loyalty.stays}x
+                                  </Badge>
+                                  {booking.loyalty.vip && (
+                                    <Badge variant="outline" className="text-xs bg-yellow-50 text-yellow-800">👑 VIP</Badge>
+                                  )}
                                   {hasChildren && (
                                     <Badge variant="outline" className="text-xs bg-purple-500/10 text-purple-600 border-purple-500/20">
                                       <Baby className="h-3 w-3 mr-1" />
@@ -262,7 +291,7 @@ const ActionDetailsDialog = ({ open, onOpenChange, action }: ActionDetailsDialog
                                   </span>
                                   <span className="flex items-center gap-1">
                                     <Home className="h-3 w-3" />
-                                    {(booking.houses as any)?.name || 'Unbekannt'}
+                                    {booking.house_name}
                                   </span>
                                 </div>
                               </div>
@@ -315,6 +344,16 @@ const ActionDetailsDialog = ({ open, onOpenChange, action }: ActionDetailsDialog
             </TabsContent>
           </Tabs>
         </div>
+
+        {actionData && (
+          <CampaignMailDialog
+            open={mailOpen}
+            onOpenChange={setMailOpen}
+            action={action}
+            guests={actionData.guests}
+            planning={actionData.planning}
+          />
+        )}
       </DialogContent>
     </Dialog>
   );

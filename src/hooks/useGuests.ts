@@ -2,12 +2,22 @@ import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { GuestFilters, GuestWithBookings, BookingInfo } from '@/types/guest';
 import { todayISO } from '@/lib/dateHelpers';
+import { useGuestLoyaltySettings } from '@/hooks/useSystemSettings';
+import {
+  computeLoyaltyLevel,
+  isVipGuest,
+  withLoyaltyDefaults,
+  type LoyaltyLevel,
+} from '@/lib/guestLoyalty';
 
 export const useGuests = (filters: GuestFilters = {}) => {
   const { searchTerm, statusFilter, houseFilter, categoryFilter, sortBy = 'booking' } = filters;
+  const { data: rawLoyalty, isLoading: loyaltyLoading } = useGuestLoyaltySettings();
+  const loyalty = withLoyaltyDefaults(rawLoyalty);
 
   return useQuery({
-    queryKey: ['guests-with-bookings', searchTerm, statusFilter, houseFilter, categoryFilter, sortBy],
+    queryKey: ['guests-with-bookings', searchTerm, statusFilter, houseFilter, categoryFilter, sortBy, loyalty],
+    enabled: !loyaltyLoading,
     queryFn: async (): Promise<GuestWithBookings[]> => {
       // Step 1: Load all guests
       const { data: guests, error: guestsError } = await supabase
@@ -90,6 +100,9 @@ export const useGuests = (filters: GuestFilters = {}) => {
             : null,
           stay_count: stayCount,
           category: stayCount > 1 ? 'returning' : 'new',
+          // Treuestufe + VIP aus den Einstellungen (src/lib/guestLoyalty.ts)
+          loyalty_level: computeLoyaltyLevel(stayCount, totalRevenue, loyalty),
+          is_vip: isVipGuest(stayCount, totalRevenue, loyalty),
           
           // Legacy compatibility
           guest_name: guest.name,
@@ -271,7 +284,8 @@ export interface GuestSegmentData {
   last_booking: string | null;
   average_stay_duration: number;
   preferred_seasons: string[];
-  loyalty_level: 'new' | 'returning' | 'gold' | 'platinum';
+  loyalty_level: LoyaltyLevel;
+  is_vip?: boolean;
 }
 
 export interface GuestSegments {
@@ -302,12 +316,17 @@ export interface GuestSegments {
     percentage: number 
   };
   allGuests: GuestSegmentData[];
+  levelCounts: Record<LoyaltyLevel, number>;
 }
 
 // Hook for guest segments with VIP, returning, new categorization
 export const useGuestSegments = () => {
+  const { data: rawLoyalty, isLoading: loyaltyLoading } = useGuestLoyaltySettings();
+  const loyalty = withLoyaltyDefaults(rawLoyalty);
+
   return useQuery({
-    queryKey: ['guest-segments', 'tourist'],
+    queryKey: ['guest-segments', 'tourist', loyalty],
+    enabled: !loyaltyLoading,
     queryFn: async (): Promise<GuestSegments | null> => {
       // Load all guests from guests table
       const { data: guests, error: guestsError } = await supabase
@@ -357,32 +376,11 @@ export const useGuestSegments = () => {
       const bookingsByGuest = new Map<string, typeof bookings>();
       
       bookings.forEach(booking => {
-        // Determine guest key - prefer guest_id, fallback to name+email
-        let guestKey: string;
-        
-        if (booking.guest_id && guestMap.has(booking.guest_id)) {
-          guestKey = booking.guest_id;
-        } else {
-          // Legacy: create key from name+email for bookings without guest_id
-          guestKey = `legacy_${booking.guest_name}_${booking.guest_email || ''}`;
-          
-          if (!guestMap.has(guestKey)) {
-            guestMap.set(guestKey, {
-              // Gastdaten aus der guests-Relation (Etappe 4, Block 2)
-              guest_name: (booking as any).guests?.name || booking.guest_name,
-              guest_email: (booking as any).guests?.email || booking.guest_email,
-              guest_phone: (booking as any).guests?.phone || booking.guest_phone,
-              nationality: (booking as any).guests?.nationality || booking.nationality,
-              total_revenue: 0,
-              stay_count: 0,
-              first_booking: null,
-              last_booking: null,
-              average_stay_duration: 0,
-              preferred_seasons: [],
-              loyalty_level: 'new',
-            });
-          }
-        }
+        // Schlüssel ist ausschließlich guest_id (AGENTS.md, Migration Gastdaten,
+        // umgezogen 13.12.2026). Der frühere Fallback über guest_name/guest_email
+        // ist entfallen: Buchungen ohne guest_id zählen in den Segmenten nicht.
+        if (!booking.guest_id || !guestMap.has(booking.guest_id)) return;
+        const guestKey = booking.guest_id;
 
         // Collect bookings by guest
         if (!bookingsByGuest.has(guestKey)) {
@@ -427,24 +425,19 @@ export const useGuestSegments = () => {
         guest.average_stay_duration = guest.stay_count > 0 ? Math.round(totalNights / guest.stay_count) : 0;
         guest.preferred_seasons = Array.from(seasonsSet);
 
-        // Determine loyalty level
-        if (guest.total_revenue >= 3000) guest.loyalty_level = 'platinum';
-        else if (guest.total_revenue >= 1500) guest.loyalty_level = 'gold';
-        else if (guest.stay_count >= 2) guest.loyalty_level = 'returning';
-        else guest.loyalty_level = 'new';
+        // Treuestufe + VIP aus den Einstellungen (src/lib/guestLoyalty.ts)
+        guest.loyalty_level = computeLoyaltyLevel(guest.stay_count, guest.total_revenue, loyalty);
+        guest.is_vip = isVipGuest(guest.stay_count, guest.total_revenue, loyalty);
       });
 
       // Filter to only guests with bookings (remove guests with 0 stay_count)
       const allGuests = Array.from(guestMap.values()).filter(g => g.stay_count > 0);
 
-      // Segment criteria
-      const vipThreshold = 2000;
-      const returningThreshold = 2;
+      // Segment-Kriterien kommen aus den Einstellungen "Treuestufen & VIP"
+      const returningThreshold = loyalty.returning.min_stays;
 
-      // VIP: Gäste mit hohem Umsatz (Untermenge der Stammgäste)
-      const vipGuests = allGuests.filter(g => 
-        g.stay_count >= returningThreshold && g.total_revenue >= vipThreshold
-      );
+      // VIP: eigene Regel (Aufenthalte + Umsatz), siehe guestLoyalty.ts
+      const vipGuests = allGuests.filter(g => g.is_vip);
       
       // Stammgäste: ALLE Gäste mit 2+ Buchungen (unabhängig vom Umsatz)
       const returningGuests = allGuests.filter(g => g.stay_count >= returningThreshold);
@@ -492,7 +485,11 @@ export const useGuestSegments = () => {
           count: recentGuests.length,
           percentage: allGuests.length > 0 ? Math.round((recentGuests.length / allGuests.length) * 100) : 0
         },
-        allGuests
+        allGuests,
+        levelCounts: allGuests.reduce((acc, g) => {
+          acc[g.loyalty_level] = (acc[g.loyalty_level] || 0) + 1;
+          return acc;
+        }, { new: 0, returning: 0, gold: 0, platinum: 0 } as Record<LoyaltyLevel, number>),
       };
     },
   });

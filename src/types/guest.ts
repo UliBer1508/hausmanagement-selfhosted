@@ -40,6 +40,8 @@ export interface GuestWithBookings {
   next_booking: BookingInfo | null;
   stay_count: number;
   category: 'new' | 'returning';
+  loyalty_level?: import('@/lib/guestLoyalty').LoyaltyLevel;
+  is_vip?: boolean;
   
   // Legacy-Kompatibilität für GuestList
   guest_name: string;

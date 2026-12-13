@@ -27,6 +27,7 @@ const GuestContactAlertBanner = () => {
   const { bookingActionsMap, toggleAction, isToggling } = useBookingMarketingActions(
     guestsToContact.map(b => ({
       id: b.id,
+      guest_id: b.guest_id,
       number_of_children: b.number_of_children,
       number_of_adults: b.number_of_adults,
       number_of_guests: b.number_of_guests,

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import RatingReminderSettingsCard from '@/components/Settings/RatingReminderSettingsCard';
 import PlatformMarkupSettingsCard from '@/components/Settings/PlatformMarkupSettingsCard';
+import GuestLoyaltySettingsCard from '@/components/Settings/GuestLoyaltySettingsCard';
 import AirROIQueryCard from '@/components/Settings/AirROIQueryCard';
 import MaxMorningSummaryCard from '@/components/Settings/MaxMorningSummaryCard';
 import MaxAutomationScheduleCard from '@/components/Settings/MaxAutomationScheduleCard';
@@ -411,6 +412,9 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 
         {/* Plattform-Aufschlag: Auszahlung -> Verkaufspreis (wirkt auf Preisempfehlungen) */}
         <PlatformMarkupSettingsCard />
+
+        {/* Treuestufen & VIP-Regel (wirkt auf Segmente, Gästeliste, Marketing-Aktionen) */}
+        <GuestLoyaltySettingsCard />
 
         {/* AirROI-Abfrage von Hand (kostenpflichtig, daher nie automatisch) */}
         <AirROIQueryCard />

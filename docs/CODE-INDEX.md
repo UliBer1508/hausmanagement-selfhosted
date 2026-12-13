@@ -172,6 +172,20 @@ Danach Etappe 5/6: `guest_id` auf `NOT NULL`, Kopiespalten löschen.
 | Verknüpfte Ansicht + Übersicht | `Bookings/BookingCard.tsx` |
 | Tab „Buchungen" (Liste/Detail) | `Bookings/BookingOverviewFixed.tsx` |
 
+### „Marketing-Aktion passt zur Buchung" — zwei Aufrufer, EINE Regel (NEU 13.12.2026)
+
+| Sichtbar in | Datei | Rolle |
+|---|---|---|
+| Tab „Gäste" → Marketing (Karte + Details) | `hooks/useMarketingActions.ts` (`useActionData`) | Zielgruppe einer Aktion: Planung, Auswertung, Gäste für E-Mail |
+| Tab „Übersicht" → Gäste-Kontakt-Banner | `hooks/useBookingMarketingActions.ts` | welche Aktionen zu den angezeigten Buchungen passen |
+
+Beide prüfen über **`src/lib/marketingCriteria.ts`** (`matchesGuestCriteria`,
+`matchesBookingCriteria`, `isInActionPeriod`). Treuestufe/VIP kommen aus
+**`src/lib/guestLoyalty.ts`**. Vorher hatte jede Datei ihre eigene Prüfung —
+„min_stays" und der Aktionszeitraum wurden an beiden Stellen ignoriert (Karte
+„Vip Gäste" zeigte 13 statt 3). **Neue Kriterien nur in `marketingCriteria.ts`
+ergänzen**, nie lokal in einem der Hooks.
+
 ### ⚠️ Preis-Umrechnung existiert DOPPELT: `src/lib/` UND `_shared/` (NEU 12.09.2026)
 
 | Datei | Rolle |
@@ -421,6 +435,27 @@ Weitere Gäste-Dialoge/Bausteine: `GuestDetailsDialog`, `GuestEditDialog`,
 der Karte „Freie Zeiträume"; zwei getrennte Quellen: manuelle Wettbewerberpreise
 aus `weekly_pricing` und AirROI-Regionaldaten aus `market_data_cache`,
 **read-only**, löst keinen Sync aus).
+
+**Treuestufen & VIP (NEU 13.12.2026):** Stufen Neu / Stammgast / Gold / Platinum
+plus eigene Markierung VIP. Logik und Startwerte: `src/lib/guestLoyalty.ts`
+(einzige Quelle). Grenzwerte (min. Aufenthalte + min. Umsatz je Stufe) in
+`system_settings.guest_loyalty_settings`, Karte `Settings/GuestLoyaltySettingsCard.tsx`,
+Hook `useGuestLoyaltySettings()` in `useSystemSettings.ts`. Gezählt werden alle
+nicht stornierten Ferienbuchungen eines Gastes (auch künftige), Schlüssel
+**nur `guest_id`**. Genutzt von `useGuests` (Abzeichen in `GuestList`),
+`useGuestSegments` (`GuestSegments`, inkl. Stufenverteilung), `useMarketingActions`
+und `useBookingMarketingActions`. **Nicht** davon erfasst: `RebookingCampaign.tsx`
+hat noch eine eigene Einteilung high/medium/low nach Aufenthalten.
+
+**Marketing-Aktionen (überarbeitet 13.12.2026):** `CreateActionDialog` bietet
+zusätzlich „Nur VIP" und Treuestufen als Kriterien (`target_criteria.vip_only`,
+`target_criteria.loyalty_levels`). `ActionDetailsDialog` zeigt Stufe/VIP je
+Buchung und den Knopf „E-Mail an Zielgruppe" → `Guests/CampaignMailDialog.tsx`:
+Empfänger = Gäste mit Buchung im Aktionszeitraum ODER alle Gäste der Zielgruppe;
+Problem-Gäste und Gäste ohne E-Mail vorab abgewählt; Versand einzeln über die
+Edge Function `send-guest-email` (Gmail), je Gast Eintrag in
+`guest_communications` (Betreff mit `[Aktionsname]`), optional Buchungen in
+`booking_action_tracking` als angewendet markieren (Notiz mit Datum).
 
 ---
 
@@ -1160,6 +1195,10 @@ Hooks: `useSystemSettings`, `usePricingSettings`, `useAppVersionCheck`.
   (schreibt nichts). Übernehmen der Treffer nach `competitor_properties` per
   getrenntem zweiten Knopf. **Nicht verwechseln mit `AirROISyncCard.tsx`** —
   die stößt `airroi-sync` an (Marktaggregate nach `market_data_cache`).
+- `Settings/GuestLoyaltySettingsCard.tsx` — **NEU 13.12.2026:** Treuestufen & VIP
+  (min. Aufenthalte + min. Umsatz je Stufe, Live-Vorschau der Verteilung).
+  Hook `useGuestLoyaltySettings()`, Logik `lib/guestLoyalty.ts`. Wirkt auf
+  Segmente, Gästeliste, Marketing-Aktionen und das Kontakt-Banner.
 - `Settings/PlatformMarkupSettingsCard.tsx` — **NEU 12.09.2026:** Plattform-Aufschlag
   (Auszahlung → Verkaufspreis) je Portal. Hook: `usePlatformMarkups()` in
   `useSystemSettings.ts`, Logik in `lib/platformMarkup.ts`. Wirkt auf die
