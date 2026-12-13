@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
+import { normalizeGermanName } from '@/lib/nameNormalization';
 
 export interface GuestWithBookingCount {
   id: string;
@@ -23,17 +24,6 @@ export interface DuplicateGroup {
   guests: GuestWithBookingCount[];
   totalBookings: number;
 }
-
-// Normalisiert deutsche Umlaute für Vergleiche
-const normalizeGermanName = (name: string): string => {
-  return name
-    .toLowerCase()
-    .trim()
-    .replace(/ä/g, 'ae')
-    .replace(/ö/g, 'oe')
-    .replace(/ü/g, 'ue')
-    .replace(/ß/g, 'ss');
-};
 
 export const useGuestDuplicates = () => {
   return useQuery({
@@ -133,6 +123,16 @@ export const useMergeGuests = () => {
           .in('guest_id', sourceGuestIds);
         
         if (bookingsError) throw bookingsError;
+
+        // 2b. Gästekommunikation mitnehmen. Der Fremdschlüssel steht auf
+        // ON DELETE SET NULL — ohne diesen Schritt verliert der Verlauf beim
+        // Löschen des Duplikats still seinen Gast (Befund 13.12.2026).
+        const { error: commError } = await supabase
+          .from('guest_communications')
+          .update({ guest_id: targetGuestId })
+          .in('guest_id', sourceGuestIds);
+
+        if (commError) throw commError;
 
         // 3. Lösche Duplikate
         const { error: deleteError } = await supabase
