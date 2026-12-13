@@ -16,8 +16,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useState } from 'react';
 import { Users, CheckCircle, Clock, CalendarDays, Home, Baby, ClipboardList, BarChart3, Info, MessageSquareText, Mail } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { MarketingAction, useActionData, useBookingActionTracking } from '@/hooks/useMarketingActions';
+import { MarketingAction, TrackedBooking, useActionData, useBookingActionTracking } from '@/hooks/useMarketingActions';
+import { useHouses } from '@/hooks/useHouses';
 import { getCriteriaLabels } from '@/lib/marketingCriteria';
+import { describeItem } from '@/lib/marketingItems';
 import { LOYALTY_BADGE_CLASS, LOYALTY_EMOJI, LOYALTY_LABELS } from '@/lib/guestLoyalty';
 import CampaignMailDialog from './CampaignMailDialog';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -36,8 +38,15 @@ const ActionDetailsDialog = ({ open, onOpenChange, action }: ActionDetailsDialog
   const stats = actionData?.stats;
   const isLoadingPlanning = isLoading;
   const isLoadingEvaluation = isLoading;
-  const { toggleActionApplied } = useBookingActionTracking();
+  const { toggleActionApplied, toggleItemDone } = useBookingActionTracking();
   const [mailOpen, setMailOpen] = useState(false);
+  const { data: houses } = useHouses({ rental_type: 'tourist' });
+  const houseName = (id: string) => houses?.find((h) => h.id === id)?.name;
+  const items = action.action_items || [];
+  const itemIds = items.map((i) => i.id);
+
+  const handleToggleItem = (booking: TrackedBooking, itemId: string, done: boolean) =>
+    toggleItemDone.mutate({ booking, actionId: action.id, itemId, done, allItemIds: itemIds });
 
   const getStatusBadge = (status: string) => {
     switch (status) {
@@ -62,7 +71,7 @@ const ActionDetailsDialog = ({ open, onOpenChange, action }: ActionDetailsDialog
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl max-h-[90vh]">
+      <DialogContent className="max-w-3xl w-[calc(100vw-1rem)] sm:w-full max-h-[92vh] overflow-y-auto">
         <DialogHeader>
           <div className="flex items-center gap-3">
             <DialogTitle className="text-xl">{action.name}</DialogTitle>
@@ -76,7 +85,7 @@ const ActionDetailsDialog = ({ open, onOpenChange, action }: ActionDetailsDialog
         <div className="space-y-4">
           {/* Criteria + Aktionen */}
           <div className="flex flex-wrap items-center gap-2">
-            {getCriteriaLabels(action.target_criteria).map((label, i) => (
+            {getCriteriaLabels(action.target_criteria, houseName).map((label, i) => (
               <Badge key={i} variant="outline">
                 {label}
               </Badge>
@@ -88,13 +97,33 @@ const ActionDetailsDialog = ({ open, onOpenChange, action }: ActionDetailsDialog
             </span>
             <Button
               size="sm"
-              className="ml-auto"
+              className="w-full sm:w-auto sm:ml-auto"
+              variant={action.email_enabled ? 'default' : 'outline'}
               onClick={() => setMailOpen(true)}
               disabled={!actionData || actionData.guests.length === 0}
             >
               <Mail className="h-4 w-4 mr-2" />
               E-Mail an Zielgruppe ({actionData?.guests.length ?? 0})
             </Button>
+          </div>
+
+          {/* Was passiert? (Maßnahmen + E-Mail) */}
+          <div className="rounded-md border p-3 text-sm space-y-1">
+            <div className="font-medium">Was passiert bei dieser Aktion?</div>
+            {items.length === 0 && !action.email_enabled && (
+              <div className="text-xs text-amber-700">
+                Noch nichts festgelegt – über „Bearbeiten“ Maßnahmen oder eine E-Mail hinzufügen.
+              </div>
+            )}
+            {items.map((i) => (
+              <div key={i.id} className="text-xs">
+                • {describeItem(i)}
+                {i.details ? <span className="text-muted-foreground"> – {i.details}</span> : null}
+              </div>
+            ))}
+            {action.email_enabled && (
+              <div className="text-xs">• E-Mail an die Gäste: „{action.email_subject}“</div>
+            )}
           </div>
 
           {/* Tabs for Planning and Evaluation */}
@@ -160,17 +189,26 @@ const ActionDetailsDialog = ({ open, onOpenChange, action }: ActionDetailsDialog
                           return (
                             <div
                               key={booking.id}
-                              className={`p-3 flex items-center gap-3 ${
+                              className={`p-3 flex items-start gap-3 ${
                                 booking.actionApplied ? 'bg-green-500/5' : ''
                               }`}
                             >
-                              <Checkbox
-                                checked={booking.actionApplied}
-                                onCheckedChange={() => handleToggleApplied(booking.id, booking.actionApplied)}
-                              />
+                              {/* Ohne Maßnahmen: eine Checkbox "angewendet" wie bisher.
+                                  Mit Maßnahmen: je Maßnahme abhaken (unten). */}
+                              {items.length === 0 ? (
+                                <Checkbox
+                                  className="mt-1"
+                                  checked={booking.actionApplied}
+                                  onCheckedChange={() => handleToggleApplied(booking.id, booking.actionApplied)}
+                                />
+                              ) : booking.actionApplied ? (
+                                <CheckCircle className="h-4 w-4 mt-1 text-green-600 flex-shrink-0" />
+                              ) : (
+                                <Clock className="h-4 w-4 mt-1 text-yellow-600 flex-shrink-0" />
+                              )}
                               
                               <div className="flex-1 min-w-0">
-                                <div className="flex items-center gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
                                   <span className="font-medium truncate">{booking.guest_name}</span>
                                   <Badge variant="outline" className={`text-xs ${LOYALTY_BADGE_CLASS[booking.loyalty.level]}`}>
                                     {LOYALTY_EMOJI[booking.loyalty.level]} {LOYALTY_LABELS[booking.loyalty.level]} · {booking.loyalty.stays}x
@@ -185,7 +223,7 @@ const ActionDetailsDialog = ({ open, onOpenChange, action }: ActionDetailsDialog
                                     </Badge>
                                   )}
                                 </div>
-                                <div className="flex items-center gap-3 text-xs text-muted-foreground mt-1">
+                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground mt-1">
                                   <span className="flex items-center gap-1">
                                     <CalendarDays className="h-3 w-3" />
                                     {format(checkIn, 'dd.MM.yy', { locale: de })} - {format(checkOut, 'dd.MM.yy', { locale: de })}
@@ -198,10 +236,37 @@ const ActionDetailsDialog = ({ open, onOpenChange, action }: ActionDetailsDialog
                                     <Users className="h-3 w-3" />
                                     {booking.number_of_guests} Gäste
                                   </span>
-                                  {booking.trackingNotes && (
-                                    <span className="truncate">📝 {booking.trackingNotes}</span>
+                                  {booking.emailSentAt && (
+                                    <span className="flex items-center gap-1 text-blue-700">
+                                      <Mail className="h-3 w-3" />
+                                      E-Mail {format(new Date(booking.emailSentAt), 'dd.MM.yy', { locale: de })}
+                                    </span>
                                   )}
                                 </div>
+                                {items.length > 0 && (
+                                  <div className="mt-2 space-y-1">
+                                    {items.map((item) => {
+                                      const doneAt = booking.itemsDone[item.id];
+                                      return (
+                                        <label key={item.id} className="flex items-center gap-2 text-xs cursor-pointer">
+                                          <Checkbox
+                                            checked={!!doneAt}
+                                            disabled={toggleItemDone.isPending}
+                                            onCheckedChange={(v) => handleToggleItem(booking, item.id, !!v)}
+                                          />
+                                          <span className={doneAt ? 'line-through text-muted-foreground' : ''}>
+                                            {describeItem(item)}
+                                          </span>
+                                          {doneAt && (
+                                            <span className="text-muted-foreground">
+                                              erledigt {format(new Date(doneAt), 'dd.MM.', { locale: de })}
+                                            </span>
+                                          )}
+                                        </label>
+                                      );
+                                    })}
+                                  </div>
+                                )}
                               </div>
                             </div>
                           );

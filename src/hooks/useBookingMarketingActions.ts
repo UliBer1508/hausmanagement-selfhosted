@@ -2,18 +2,15 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useGuestLoyaltySettings } from '@/hooks/useSystemSettings';
 import { EMPTY_LOYALTY, buildGuestLoyaltyMap, withLoyaltyDefaults } from '@/lib/guestLoyalty';
-import {
-  isInActionPeriod,
-  matchesBookingCriteria,
-  matchesGuestCriteria,
-  type TargetCriteria,
-} from '@/lib/marketingCriteria';
+import { isInActionPeriod, matchesTarget, type TargetCriteria } from '@/lib/marketingCriteria';
+import { parseActionItems, type ActionItem } from '@/lib/marketingItems';
 
 interface MarketingAction {
   id: string;
   name: string;
   description: string | null;
   target_criteria: TargetCriteria;
+  action_items?: unknown;
   start_date: string | null;
   end_date: string | null;
   status: string;
@@ -29,6 +26,7 @@ interface ActionTracking {
 
 interface BookingMarketingMatch {
   action: MarketingAction;
+  items: ActionItem[]; // Maßnahmen vor Ort (Geschenk, Karte …)
   tracking: ActionTracking | null;
   isApplied: boolean;
 }
@@ -36,6 +34,7 @@ interface BookingMarketingMatch {
 interface BookingForMatching {
   id: string;
   guest_id?: string | null;
+  house_id?: string | null;
   number_of_children?: number | null;
   number_of_adults?: number | null;
   number_of_guests?: number;
@@ -160,9 +159,12 @@ export const useBookingMarketingActions = (bookings: BookingForMatching[]) => {
           booking.check_in &&
           booking.check_out &&
           isInActionPeriod(booking.check_in, action) &&
-          matchesGuestCriteria(loyalty, booking.nationality, criteria) &&
-          matchesBookingCriteria(
+          matchesTarget(
             {
+              guest_id: booking.guest_id,
+              house_id: booking.house_id,
+              nationality: booking.nationality,
+              loyalty,
               check_in: booking.check_in,
               check_out: booking.check_out,
               number_of_children: booking.number_of_children,
@@ -177,6 +179,7 @@ export const useBookingMarketingActions = (bookings: BookingForMatching[]) => {
           
           matches.push({
             action,
+            items: parseActionItems(action.action_items),
             tracking,
             isApplied: tracking?.action_applied || false,
           });

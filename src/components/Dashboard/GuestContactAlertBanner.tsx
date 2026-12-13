@@ -11,6 +11,7 @@ import { useToast } from '@/hooks/use-toast';
 import { openEmail } from '@/lib/mailtoHelper';
 import LogCommunicationDialog from '@/components/Guests/LogCommunicationDialog';
 import { channelForPlatform } from '@/lib/communicationChannels';
+import { describeItem } from '@/lib/marketingItems';
 
 const GuestContactAlertBanner = () => {
   const { guestsToContact, isLoading, markAsContacted, markAsNotRequired, isUpdating } = useGuestContactReminders();
@@ -28,6 +29,7 @@ const GuestContactAlertBanner = () => {
     guestsToContact.map(b => ({
       id: b.id,
       guest_id: b.guest_id,
+      house_id: b.houses?.id ?? null,
       number_of_children: b.number_of_children,
       number_of_adults: b.number_of_adults,
       number_of_guests: b.number_of_guests,
@@ -246,6 +248,12 @@ const GuestContactAlertBanner = () => {
                               <Badge variant="outline" className="text-xs whitespace-nowrap bg-green-100 text-green-700 border-green-300">
                                 ✓ Angewendet
                               </Badge>
+                            )}
+                            {/* Maßnahmen vor Ort (NEU 13.12.2026) */}
+                            {match.items.length > 0 && (
+                              <span className="basis-full text-xs text-muted-foreground break-words">
+                                {match.items.map(describeItem).join(' · ')}
+                              </span>
                             )}
                           </div>
                           

@@ -1,5 +1,14 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import {
+  describeItems,
+  guestLoyalty,
+  isInActionPeriod,
+  matchesTarget,
+  withLoyaltyDefaults,
+  type GuestLoyalty,
+  type TargetCriteria,
+} from "../_shared/marketingMatch.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -83,16 +92,18 @@ const addDays = (d: Date, days: number): Date => {
 
 const subDays = (d: Date, days: number): Date => addDays(d, -days);
 
-// ---- Marketing-Kriterien (aus useMorningSummary) ----
+// ---- Marketing-Aktionen (13.12.2026) ----
+// Zuordnung über _shared/marketingMatch.ts = Spiegel der Frontend-Regel
+// (src/lib/marketingCriteria.ts). Vorher eigene Prüfung nur auf Kinder –
+// Aktionen für ein Haus, eine Treuestufe oder einzelne Gäste wären sonst
+// jeder Buchung zugeordnet worden.
 interface MarketingAction {
   id: string;
   name: string;
-  target_criteria: {
-    has_children?: boolean;
-    min_nights?: number;
-    nationality?: string;
-    booking_amount_min?: number;
-  };
+  target_criteria: TargetCriteria;
+  start_date: string | null;
+  end_date: string | null;
+  action_items: unknown;
 }
 
 interface ActionTracking {
@@ -101,15 +112,6 @@ interface ActionTracking {
   action_applied: boolean;
 }
 
-function matchesCriteria(
-  booking: any,
-  criteria: MarketingAction['target_criteria'],
-): boolean {
-  if (criteria.has_children && (!booking.number_of_children || booking.number_of_children <= 0)) {
-    return false;
-  }
-  return true;
-}
 
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
@@ -208,8 +210,9 @@ serve(async (req) => {
       const { data, error } = await supabase
         .from('bookings')
         .select(`
-          id, guests!bookings_guest_id_fkey(name, email),
-          check_in, number_of_children,
+          id, guest_id, house_id, booking_amount,
+          guests!bookings_guest_id_fkey(name, email, nationality),
+          check_in, check_out, number_of_children,
           houses!bookings_house_id_fkey!inner(name, rental_type)
         `)
         .gte('check_in', fiveDaysFromNow.toISOString())
@@ -225,9 +228,34 @@ serve(async (req) => {
     // Marketing-Aktionen laden
     const { data: marketingActionsData } = await supabase
       .from('marketing_actions')
-      .select('id, name, target_criteria')
+      .select('id, name, target_criteria, start_date, end_date, action_items')
       .eq('status', 'active');
     const marketingActions = (marketingActionsData || []) as MarketingAction[];
+
+    // Treuestufe/VIP der Gäste (Aufenthalte + Umsatz aller nicht stornierten
+    // Ferienbuchungen) – nötig für Aktionen "ab Stammgast", "nur VIP" usw.
+    const loyaltyByGuest = new Map<string, GuestLoyalty>();
+    const contactGuestIds = [...new Set(guestContactReminders.map((b) => b.guest_id).filter(Boolean))];
+    if (marketingActions.length > 0 && contactGuestIds.length > 0) {
+      const [{ data: loyaltyRow }, { data: history }] = await Promise.all([
+        supabase.from('system_settings').select('value').eq('key', 'guest_loyalty_settings').maybeSingle(),
+        supabase
+          .from('bookings')
+          .select('guest_id, booking_amount, houses!bookings_house_id_fkey!inner(rental_type)')
+          .in('guest_id', contactGuestIds)
+          .eq('houses.rental_type', 'tourist')
+          .neq('status', 'cancelled'),
+      ]);
+      const cfg = withLoyaltyDefaults(loyaltyRow?.value);
+      const agg = new Map<string, { s: number; r: number }>();
+      (history || []).forEach((h: any) => {
+        const cur = agg.get(h.guest_id) || { s: 0, r: 0 };
+        cur.s += 1;
+        cur.r += Number(h.booking_amount) || 0;
+        agg.set(h.guest_id, cur);
+      });
+      agg.forEach((v, id) => loyaltyByGuest.set(id, guestLoyalty(v.s, v.r, cfg)));
+    }
 
     // Tracking für Gäste-Kontakt-Buchungen
     const bookingIds = guestContactReminders.map((b) => b.id);
@@ -469,7 +497,21 @@ serve(async (req) => {
     // ---- Marketing-Helfer (identisch zum Hook) ----
     const getMarketingActionsForBooking = (booking: any) =>
       marketingActions
-        .filter((action) => matchesCriteria(booking, action.target_criteria || {}))
+        .filter((action) =>
+          isInActionPeriod(booking.check_in, action) &&
+          matchesTarget(
+            {
+              guest_id: booking.guest_id,
+              house_id: booking.house_id,
+              nationality: booking.guests?.nationality ?? null,
+              loyalty: loyaltyByGuest.get(booking.guest_id) || { stays: 0, revenue: 0, level: 'new', vip: false },
+              check_in: booking.check_in,
+              check_out: booking.check_out,
+              number_of_children: booking.number_of_children,
+              booking_amount: booking.booking_amount,
+            },
+            action.target_criteria || {},
+          ))
         .map((action) => {
           const tracking = actionTracking.find(
             (t) => t.booking_id === booking.id && t.action_id === action.id,
@@ -477,9 +519,12 @@ serve(async (req) => {
           return { action, isApplied: tracking?.action_applied || false };
         });
 
+    // Bewertungen: abgeschlossene Aufenthalte – maßgeblich ist, ob die Aktion
+    // bei dieser Buchung tatsächlich angewendet wurde (Tracking), nicht die
+    // heutige Zielgruppe.
     const getRatingMarketingActionsForBooking = (booking: any) =>
       marketingActions
-        .filter((action) => matchesCriteria(booking, action.target_criteria || {}))
+        .filter((action) => ratingActionTracking.some((t) => t.booking_id === booking.id && t.action_id === action.id))
         .map((action) => {
           const tracking = ratingActionTracking.find(
             (t) => t.booking_id === booking.id && t.action_id === action.id,
@@ -616,6 +661,11 @@ serve(async (req) => {
           const statusIcon = isApplied ? '✅' : '⏳';
           const statusText = isApplied ? 'Angewendet' : 'Noch nicht angewendet';
           message += `  ⭐ Marketing-Aktion: "${action.name}" - ${statusIcon} ${statusText}\n`;
+          if (!isApplied) {
+            describeItems(action.action_items).forEach((t) => {
+              message += `     → ${t}\n`;
+            });
+          }
         });
       });
       message += '\n';

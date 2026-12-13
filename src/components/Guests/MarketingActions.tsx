@@ -3,9 +3,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Plus, Target, Users, CheckCircle, Clock, MoreVertical, Pencil, Trash2, Eye, ClipboardList, BarChart3, MessageSquareText } from 'lucide-react';
-import { useMarketingActions, useActionStats, TargetCriteria } from '@/hooks/useMarketingActions';
+import { Plus, Target, Users, CheckCircle, Clock, MoreVertical, Pencil, Trash2, Eye, ClipboardList, BarChart3, MessageSquareText, Gift, Mail } from 'lucide-react';
+import { useMarketingActions, useActionStats, TargetCriteria, type MarketingAction } from '@/hooks/useMarketingActions';
 import { getCriteriaLabels } from '@/lib/marketingCriteria';
+import { describeItem } from '@/lib/marketingItems';
+import { useHouses } from '@/hooks/useHouses';
 import CreateActionDialog from './CreateActionDialog';
 import ActionDetailsDialog from './ActionDetailsDialog';
 import {
@@ -29,7 +31,7 @@ const MarketingActions = () => {
   const { actions, isLoadingActions, deleteAction } = useMarketingActions();
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const [selectedActionId, setSelectedActionId] = useState<string | null>(null);
-  const [editingAction, setEditingAction] = useState<any>(null);
+  const [editingAction, setEditingAction] = useState<MarketingAction | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
 
   const selectedAction = actions?.find(a => a.id === selectedActionId);
@@ -163,16 +165,18 @@ const MarketingActions = () => {
 };
 
 interface ActionCardProps {
-  action: any;
+  action: MarketingAction;
   onView: () => void;
   onEdit: () => void;
   onDelete: () => void;
   getStatusBadge: (status: string) => React.ReactNode;
-  getCriteriaLabels: (criteria: TargetCriteria) => string[];
+  getCriteriaLabels: (criteria: TargetCriteria, houseName?: (id: string) => string | undefined) => string[];
 }
 
 const ActionCard = ({ action, onView, onEdit, onDelete, getStatusBadge, getCriteriaLabels }: ActionCardProps) => {
   const { data: stats, isLoading: isLoadingStats } = useActionStats(action);
+  const { data: houses } = useHouses({ rental_type: 'tourist' });
+  const houseName = (id: string) => houses?.find((h) => h.id === id)?.name;
 
   return (
     <Card className="hover:shadow-md transition-shadow cursor-pointer" onClick={onView}>
@@ -213,11 +217,30 @@ const ActionCard = ({ action, onView, onEdit, onDelete, getStatusBadge, getCrite
       <CardContent className="space-y-3">
         {/* Target Criteria */}
         <div className="flex flex-wrap gap-1">
-          {getCriteriaLabels(action.target_criteria).map((label, i) => (
+          {getCriteriaLabels(action.target_criteria, houseName).map((label, i) => (
             <Badge key={i} variant="outline" className="text-xs font-normal">
               {label}
             </Badge>
           ))}
+        </div>
+
+        {/* Was passiert? (NEU 13.12.2026) */}
+        <div className="space-y-0.5 text-xs">
+          {(action.action_items || []).map((item) => (
+            <div key={item.id} className="flex items-center gap-1.5">
+              <Gift className="h-3 w-3 text-muted-foreground flex-shrink-0" />
+              <span className="truncate">{describeItem(item)}</span>
+            </div>
+          ))}
+          {action.email_enabled && (
+            <div className="flex items-center gap-1.5">
+              <Mail className="h-3 w-3 text-muted-foreground flex-shrink-0" />
+              <span className="truncate">E-Mail: {action.email_subject}</span>
+            </div>
+          )}
+          {(action.action_items || []).length === 0 && !action.email_enabled && (
+            <div className="text-amber-700">Noch nichts festgelegt, was passiert</div>
+          )}
         </div>
 
         {/* Stats - Two sections: Planning and Evaluation */}

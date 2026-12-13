@@ -121,14 +121,6 @@ export const useRatingReminders = () => {
     staleTime: 1000 * 60 * 15,
   });
 
-  // Helper: Prüft ob eine Buchung den Marketing-Kriterien entspricht
-  const matchesCriteria = (booking: any, criteria: any): boolean => {
-    if (!criteria) return false;
-    if (criteria.has_children && (!booking.number_of_children || booking.number_of_children <= 0)) {
-      return false;
-    }
-    return true;
-  };
 
   // Wenn deaktiviert, leere Listen zurückgeben
   if (!settings.is_enabled) {
@@ -149,25 +141,26 @@ export const useRatingReminders = () => {
   const ratingReminders: RatingReminder[] = (bookingsWithoutRatings || []).map(booking => {
     const daysSinceCheckout = differenceInDays(today, new Date(booking.check_out));
     
-    // Finde passende Marketing-Aktion
-    const matchedAction = marketingActions?.find(action => 
-      matchesCriteria(booking, action.target_criteria)
-    );
-    
-    // Finde Tracking für diese Buchung und Aktion
-    const tracking = matchedAction 
-      ? actionTracking?.find(t => t.booking_id === booking.id && t.action_id === matchedAction.id)
-      : null;
+    // Marketing-Aktion dieser (abgeschlossenen) Buchung: maßgeblich ist, ob
+    // eine Aktion bei ihr tatsächlich angewendet wurde (Tracking). Vorher wurde
+    // die erste Aktion genommen, deren Kriterien "passten" – geprüft wurden aber
+    // nur Kinder; Aktionen für ein Haus, eine Treuestufe oder einzelne Gäste
+    // hätten so jede Buchung getroffen (13.12.2026).
+    const tracking = actionTracking?.find(t => t.booking_id === booking.id && t.action_applied)
+      ?? actionTracking?.find(t => t.booking_id === booking.id);
+    const matchedAction = tracking
+      ? marketingActions?.find(action => action.id === tracking.action_id)
+      : undefined;
 
     return {
       id: booking.id,
       // Gastdaten aus der guests-Relation (Etappe 4, Block 2)
-      guest_name: (booking as any).guests?.name || booking.guest_name,
-      guest_email: (booking as any).guests?.email || booking.guest_email,
+      guest_name: booking.guests?.name || 'Unbekannt',
+      guest_email: booking.guests?.email ?? null,
       check_out: booking.check_out,
       platform: booking.platform,
       house_id: booking.house_id,
-      house_name: (booking.houses as any)?.name || 'Unbekannt',
+      house_name: booking.houses?.name || 'Unbekannt',
       days_since_checkout: daysSinceCheckout,
       is_marketing_candidate: !!matchedAction && (tracking?.action_applied || false),
       marketing_action_name: matchedAction?.name,
