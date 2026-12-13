@@ -177,14 +177,18 @@ Danach Etappe 5/6: `guest_id` auf `NOT NULL`, Kopiespalten löschen.
 | Sichtbar in | Datei | Rolle |
 |---|---|---|
 | Tab „Gäste" → Marketing (Karte + Details) | `hooks/useMarketingActions.ts` (`useActionData`) | Zielgruppe einer Aktion: Planung, Auswertung, Gäste für E-Mail |
-| Tab „Übersicht" → Gäste-Kontakt-Banner | `hooks/useBookingMarketingActions.ts` | welche Aktionen zu den angezeigten Buchungen passen |
+| Tab „Übersicht" → Gäste-Kontakt-Banner | `hooks/useBookingMarketingActions.ts` | welche Aktionen zu den angezeigten Buchungen passen (zeigt auch die Maßnahmen) |
+| Tab „Übersicht" → Bewertungs-Erinnerungen | `hooks/useRatingReminders.ts` | **keine** Kriterienprüfung: abgeschlossene Buchungen → Aktion aus `booking_action_tracking` (angewendet) |
+| Max' Morgen-Übersicht (Edge Function) | `supabase/functions/morning-summary` → **`_shared/marketingMatch.ts`** | Spiegelkopie von `marketingCriteria.ts` + Stufenregel, lädt Treuestufen-Einstellung und Gästehistorie selbst; Bewertungen wie oben über Tracking |
 
 Beide prüfen über **`src/lib/marketingCriteria.ts`** (`matchesGuestCriteria`,
 `matchesBookingCriteria`, `isInActionPeriod`). Treuestufe/VIP kommen aus
 **`src/lib/guestLoyalty.ts`**. Vorher hatte jede Datei ihre eigene Prüfung —
 „min_stays" und der Aktionszeitraum wurden an beiden Stellen ignoriert (Karte
 „Vip Gäste" zeigte 13 statt 3). **Neue Kriterien nur in `marketingCriteria.ts`
-ergänzen**, nie lokal in einem der Hooks.
+ergänzen**, nie lokal in einem der Hooks – und im selben Commit
+`supabase/functions/_shared/marketingMatch.ts` nachziehen (Deno kann `src/`
+nicht importieren; gleiche Regel wie bei `platformMarkup.ts`).
 
 ### ⚠️ Preis-Umrechnung existiert DOPPELT: `src/lib/` UND `_shared/` (NEU 12.09.2026)
 
@@ -463,19 +467,31 @@ Regel ändert, prüft genau diese Liste:
 | Edge Function `generate-personalized-email` | Text zur Stufe im Prompt | bekommt `loyalty_level` vom Frontend |
 
 Begriffe: **Stammgast** = wiederkehrend (ab „min. Aufenthalte“ der Stufe
-Stammgast, mind. 2) – unabhängig von der Stufe, umfasst also auch Gold,
-Platinum und VIP. **Treuestufe** = genau eine von Neu/Stammgast/Gold/Platinum.
+Stammgast, mind. 2) – umfasst auch Gold, Platinum und VIP. **Treuestufe** =
+genau eine von Neu/Stammgast/Gold/Platinum; die Stufen bauen aufeinander auf
+(Gold/Platinum nur für Stammgäste, `computeLoyaltyLevel`).
 **VIP** = eigene Regel (Aufenthalte + Umsatz).
 
-**Marketing-Aktionen (überarbeitet 13.12.2026):** `CreateActionDialog` bietet
-zusätzlich „Nur VIP" und Treuestufen als Kriterien (`target_criteria.vip_only`,
-`target_criteria.loyalty_levels`). `ActionDetailsDialog` zeigt Stufe/VIP je
-Buchung und den Knopf „E-Mail an Zielgruppe" → `Guests/CampaignMailDialog.tsx`:
-Empfänger = Gäste mit Buchung im Aktionszeitraum ODER alle Gäste der Zielgruppe;
-Problem-Gäste und Gäste ohne E-Mail vorab abgewählt; Versand einzeln über die
-Edge Function `send-guest-email` (Gmail), je Gast Eintrag in
-`guest_communications` (Betreff mit `[Aktionsname]`), optional Buchungen in
-`booking_action_tracking` als angewendet markieren (Notiz mit Datum).
+**Marketing-Aktionen (umgebaut 13.12.2026, SQL 90):** Eine Aktion hat drei Teile.
+1. **Für wen** – `target_criteria.target_mode`: `group` (Häuser `house_ids`, ab
+   Treuestufe `min_loyalty_level`, `vip_only`, Kinder, Mindestnächte, Nationalität)
+   oder `guests` (von Hand gewählte `guest_ids`). Prüfung: `lib/marketingCriteria.ts`
+   (`matchesTarget`). Altbestand `loyalty_levels`/`min_stays` wird weiter ausgewertet
+   und beim Bearbeiten in „ab Stufe“ umgewandelt.
+2. **Was vor Ort** – `marketing_actions.action_items` (Geschenk, Karte, Gutschein,
+   Extra, Sonstiges; `lib/marketingItems.ts`). Je Buchung abhaken in
+   `ActionDetailsDialog` → `booking_action_tracking.items_done`; alle erledigt =
+   `action_applied`. Das Kontakt-Banner in der Übersicht zeigt die Maßnahmen.
+3. **E-Mail** – `email_enabled`, `email_subject`, `email_body` (Platzhalter
+   `{guestName} {checkIn} {checkOut} {houseName}` über `send-guest-email`, dazu
+   `{aktion} {massnahmen}` clientseitig). Versand in `Guests/CampaignMailDialog.tsx`
+   (vorbefüllt, Bestätigung, Problem-Gäste/ohne Adresse abgewählt), Protokoll in
+   `guest_communications`, Versandzeitpunkt in `booking_action_tracking.email_sent_at`.
+Dialog `Guests/CreateActionDialog.tsx` mit Live-Vorschau (`useActionPreview`:
+Buchungen/Gäste/mit E-Mail) und Warnungen; Browser-Autofill abgeschaltet.
+Typen: Die SQL-90-Spalten sind lokal in `useMarketingActions.ts` typisiert
+(`MarketingActionRow`, `TrackingRow`), weil `types.ts` nicht von Hand editiert wird
+und ein Neu-Generieren derzeit fremde Abweichungen bei `bookings` mitbringt.
 
 ---
 

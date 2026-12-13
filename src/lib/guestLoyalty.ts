@@ -53,12 +53,13 @@ export interface GuestLoyaltySettings {
 
 export const GUEST_LOYALTY_SETTINGS_KEY = 'guest_loyalty_settings';
 
-// Startwerte = bisheriges Verhalten im Code, damit sich nach dem Umbau nichts
-// unbemerkt verschiebt.
+// Startwerte. Gold/Platinum sind Stufen ÜBER Stammgast: ein einzelner teurer
+// Aufenthalt macht keinen Gold-Gast (Korrektur 13.12.2026 – vorher reichte
+// Umsatz allein, "ab Stammgast" traf dadurch auch Erstgäste).
 export const DEFAULT_GUEST_LOYALTY_SETTINGS: GuestLoyaltySettings = {
   returning: { min_stays: 2, min_revenue: 0 },
-  gold: { min_stays: 1, min_revenue: 1500 },
-  platinum: { min_stays: 1, min_revenue: 3000 },
+  gold: { min_stays: 2, min_revenue: 1500 },
+  platinum: { min_stays: 2, min_revenue: 3000 },
   vip: { min_stays: 2, min_revenue: 2000 },
 };
 
@@ -84,6 +85,9 @@ const reaches = (stays: number, revenue: number, t: LoyaltyThreshold) =>
 
 export function computeLoyaltyLevel(stays: number, revenue: number, settings: GuestLoyaltySettings): LoyaltyLevel {
   if (stays <= 0) return 'new';
+  // Stufen bauen aufeinander auf: wer nicht wiederkehrend ist, bleibt "Neu" –
+  // egal wie hoch der Umsatz eines einzelnen Aufenthalts ist.
+  if (!isReturningGuest(stays, settings)) return 'new';
   if (reaches(stays, revenue, settings.platinum)) return 'platinum';
   if (reaches(stays, revenue, settings.gold)) return 'gold';
   if (reaches(stays, revenue, settings.returning)) return 'returning';
