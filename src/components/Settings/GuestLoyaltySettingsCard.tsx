@@ -115,8 +115,10 @@ export default function GuestLoyaltySettingsCard() {
         <div className="text-sm text-muted-foreground space-y-2">
           <p>
             Jeder Gast bekommt automatisch die <strong>höchste</strong> Stufe, deren
-            Mindestwerte er erreicht. Gezählt werden alle nicht stornierten Buchungen,
-            auch künftige; Umsatz ist die Summe der Buchungsbeträge.
+            Mindestwerte er erreicht. Die Stufen bauen aufeinander auf: <strong>Gold und
+            Platinum gibt es nur für Stammgäste</strong> – ein einzelner teurer Aufenthalt
+            reicht nicht. Gezählt werden alle nicht stornierten Buchungen, auch künftige;
+            Umsatz ist die Summe der Buchungsbeträge.
           </p>
           <p>
             <strong>VIP</strong> ist eine eigene Markierung. Ein Gast kann also z. B.

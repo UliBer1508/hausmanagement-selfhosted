@@ -35,7 +35,13 @@ import { useEmailTemplates } from '@/hooks/useEmailTemplates';
 import { logCommunication } from '@/hooks/useGuestCommunications';
 import { SENDER_EMAIL } from '@/lib/mailtoHelper';
 import { LOYALTY_BADGE_CLASS, LOYALTY_EMOJI, LOYALTY_LABELS } from '@/lib/guestLoyalty';
-import type { ActionData, ActionGuest, MarketingAction } from '@/hooks/useMarketingActions';
+import {
+  markActionEmailSent,
+  type ActionData,
+  type ActionGuest,
+  type MarketingAction,
+} from '@/hooks/useMarketingActions';
+import { applyActionPlaceholders } from '@/lib/marketingItems';
 
 // E-Mail an die Zielgruppe einer Marketing-Aktion (NEU 13.12.2026)
 // ---------------------------------------------------------------------------
@@ -77,6 +83,10 @@ const CampaignMailDialog = ({ open, onOpenChange, action, guests, planning }: Pr
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
   const [markApplied, setMarkApplied] = useState(true);
+  const items = action.action_items || [];
+  // Aktions-Platzhalter ({aktion}, {massnahmen}) gelten für alle Empfänger gleich
+  const finalSubject = applyActionPlaceholders(subject, action.name, items);
+  const finalBody = applyActionPlaceholders(body, action.name, items);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [sending, setSending] = useState(false);
 
@@ -118,10 +128,11 @@ const CampaignMailDialog = ({ open, onOpenChange, action, guests, planning }: Pr
     if (open) {
       setMode(planning.length > 0 ? 'upcoming' : 'all');
       setTemplateKey('');
-      setSubject('');
-      setBody('');
+      // In der Aktion gespeicherte Mail vorbefüllen (Dialog "Neue Marketing-Aktion", Schritt 3)
+      setSubject(action.email_subject || '');
+      setBody(action.email_body || '');
     }
-  }, [open, planning.length]);
+  }, [open, planning.length, action.email_subject, action.email_body]);
 
   const applyTemplate = (key: string) => {
     setTemplateKey(key);
@@ -161,8 +172,8 @@ const CampaignMailDialog = ({ open, onOpenChange, action, guests, planning }: Pr
               checkOut: g.reference_booking ? fmt(g.reference_booking.check_out) : '',
               houseName: g.reference_booking?.house_name || '',
             })),
-            subjectTemplate: subject,
-            bodyTemplate: body,
+            subjectTemplate: finalSubject,
+            bodyTemplate: finalBody,
           },
         });
         if (error || data?.error) {
@@ -186,35 +197,25 @@ const CampaignMailDialog = ({ open, onOpenChange, action, guests, planning }: Pr
             guestName: g.guest_name,
             direction: 'outbound',
             channel: 'email',
-            subject: `[${action.name}] ${personalize(subject, g)}`,
-            body: personalize(body, g),
+            subject: `[${action.name}] ${personalize(finalSubject, g)}`,
+            body: personalize(finalBody, g),
           }),
         ),
       );
 
-      // Kommende Buchungen der Empfänger in der Aktion als "angewendet" markieren
-      let trackingFailed = 0;
-      if (markApplied) {
-        const keys = new Set(succeeded.map((g) => g.guest_key));
-        const note = `E-Mail „${subject}“ gesendet am ${today}`;
-        const appliedAt = new Date().toISOString();
-        for (const b of planning.filter((p) => keys.has(p.guest_key))) {
-          const { data: rows, error: trackErr } = b.trackingId
-            ? await supabase
-                .from('booking_action_tracking')
-                .update({ action_applied: true, applied_at: appliedAt, notes: note })
-                .eq('id', b.trackingId)
-                .select('id')
-            : await supabase
-                .from('booking_action_tracking')
-                .insert({ booking_id: b.id, action_id: action.id, action_applied: true, applied_at: appliedAt, notes: note })
-                .select('id');
-          if (trackErr || !rows || rows.length === 0) {
-            trackingFailed++;
-            console.error('[CampaignMailDialog] tracking', b.id, trackErr);
-          }
-        }
-      }
+      // Versand je Buchung vermerken (booking_action_tracking.email_sent_at).
+      // "Angewendet" setzt nur, wer es will UND die Aktion keine Maßnahmen vor
+      // Ort hat – sonst gilt eine Buchung erst als angewendet, wenn alle
+      // Maßnahmen abgehakt sind (Details-Dialog).
+      const keys = new Set(succeeded.map((g) => g.guest_key));
+      const sentBookings = planning.filter((p) => keys.has(p.guest_key));
+      const note = `E-Mail „${finalSubject}“ gesendet am ${today}`;
+      const trackingFailed = await markActionEmailSent(
+        sentBookings.map((b) => b.id),
+        action.id,
+        note,
+        markApplied && items.length === 0,
+      );
 
       queryClient.invalidateQueries({ queryKey: ['action-data'] });
       queryClient.invalidateQueries({ queryKey: ['guest-communications'] });
@@ -231,8 +232,8 @@ const CampaignMailDialog = ({ open, onOpenChange, action, guests, planning }: Pr
       if (trackingFailed > 0) {
         toast({
           variant: 'destructive',
-          title: 'Markierung unvollständig',
-          description: `${trackingFailed} Buchung(en) konnten nicht als „angewendet“ markiert werden.`,
+          title: 'Vermerk unvollständig',
+          description: `Bei ${trackingFailed} Buchung(en) konnte der Versand nicht vermerkt werden.`,
         });
       }
       setConfirmOpen(false);
@@ -399,7 +400,8 @@ const CampaignMailDialog = ({ open, onOpenChange, action, guests, planning }: Pr
                 placeholder={'Liebe/r {guestName},\n\n…'}
               />
               <p className="text-xs text-muted-foreground">
-                Platzhalter: {'{guestName}'}, {'{checkIn}'}, {'{checkOut}'}, {'{houseName}'} – bei Gästen ohne
+                Platzhalter: {'{guestName}'}, {'{checkIn}'}, {'{checkOut}'}, {'{houseName}'}, {'{aktion}'},{' '}
+                {'{massnahmen}'} – bei Gästen ohne
                 kommende Buchung beziehen sich die Daten auf den letzten Aufenthalt.
               </p>
             </div>
@@ -407,15 +409,22 @@ const CampaignMailDialog = ({ open, onOpenChange, action, guests, planning }: Pr
             {previewGuest && subject && body && (
               <div className="rounded-md border bg-muted/30 p-3 text-sm space-y-1">
                 <div className="text-xs text-muted-foreground">Vorschau für {previewGuest.guest_name}:</div>
-                <div className="font-medium">{personalize(subject, previewGuest)}</div>
-                <div className="whitespace-pre-wrap text-muted-foreground">{personalize(body, previewGuest)}</div>
+                <div className="font-medium">{personalize(finalSubject, previewGuest)}</div>
+                <div className="whitespace-pre-wrap text-muted-foreground">{personalize(finalBody, previewGuest)}</div>
               </div>
             )}
 
-            <label className="flex items-center gap-2 text-sm">
-              <Checkbox checked={markApplied} onCheckedChange={(v) => setMarkApplied(!!v)} />
-              Kommende Buchungen der Empfänger in dieser Aktion als „angewendet“ markieren
-            </label>
+            {items.length === 0 ? (
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox checked={markApplied} onCheckedChange={(v) => setMarkApplied(!!v)} />
+                Kommende Buchungen der Empfänger in dieser Aktion als „angewendet“ markieren
+              </label>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                Der Versand wird je Buchung vermerkt. Als „angewendet“ gilt eine Buchung, sobald alle
+                Maßnahmen vor Ort abgehakt sind.
+              </p>
+            )}
           </div>
 
           <DialogFooter className="flex-col sm:flex-row gap-2">

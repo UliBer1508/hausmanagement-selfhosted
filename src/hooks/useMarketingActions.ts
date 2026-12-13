@@ -1,5 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import type { Json, Tables, TablesInsert, TablesUpdate } from '@/integrations/supabase/types';
+import { parseActionItems, type ActionItem } from '@/lib/marketingItems';
 import { toast } from 'sonner';
 import { todayISO } from '@/lib/dateHelpers';
 import { useGuestLoyaltySettings } from '@/hooks/useSystemSettings';
@@ -13,8 +15,7 @@ import {
 } from '@/lib/guestLoyalty';
 import {
   isInActionPeriod,
-  matchesBookingCriteria,
-  matchesGuestCriteria,
+  matchesTarget,
   nightsBetween,
   type TargetCriteria,
 } from '@/lib/marketingCriteria';
@@ -29,10 +30,77 @@ export interface MarketingAction {
   start_date: string;
   end_date: string | null;
   status: 'active' | 'paused' | 'completed';
+  // Inhalt der Aktion (SQL 90, 13.12.2026)
+  action_items: ActionItem[];   // Maßnahmen vor Ort (Geschenk, Karte …)
+  email_enabled: boolean;       // Gäste zusätzlich per E-Mail informieren
+  email_subject: string | null;
+  email_body: string | null;
   created_at: string;
   updated_at: string;
 }
 
+// Daten zum Anlegen/Ändern (Dialog)
+export interface MarketingActionInput {
+  name: string;
+  description?: string | null;
+  target_criteria: TargetCriteria;
+  start_date: string;
+  end_date?: string | null;
+  status: string;
+  action_items: ActionItem[];
+  email_enabled: boolean;
+  email_subject?: string | null;
+  email_body?: string | null;
+}
+
+// Entwurf für die Vorschau im Dialog (noch nicht gespeichert)
+export interface ActionTargetDraft {
+  id?: string;
+  target_criteria: TargetCriteria;
+  start_date: string;
+  end_date: string | null;
+}
+
+// Spalten aus SQL 90 (action_items, email_*, items_done, email_sent_at) sind in
+// integrations/supabase/types.ts noch nicht enthalten. Die Datei wird nicht von
+// Hand editiert und ein Neu-Generieren zieht derzeit fremde Typabweichungen
+// (bookings) mit. Deshalb hier lokal typisiert; beim nächsten Generieren der
+// Typen können die Casts entfallen.
+type MarketingActionRow = Tables<'marketing_actions'> & {
+  action_items: Json;
+  email_enabled: boolean;
+  email_subject: string | null;
+  email_body: string | null;
+};
+type TrackingRow = Tables<'booking_action_tracking'> & {
+  items_done: Json;
+  email_sent_at: string | null;
+};
+type TrackingPatch = TablesUpdate<'booking_action_tracking'> & {
+  items_done?: Json;
+  email_sent_at?: string | null;
+};
+
+const toDbUpdate = (a: Partial<MarketingActionInput>) =>
+  ({
+    ...a,
+    target_criteria: a.target_criteria as unknown as Json | undefined,
+    action_items: a.action_items as unknown as Json | undefined,
+  }) as unknown as TablesUpdate<'marketing_actions'>;
+
+const toDbInsert = (a: MarketingActionInput) =>
+  ({
+    ...a,
+    target_criteria: a.target_criteria as unknown as Json,
+    action_items: a.action_items as unknown as Json,
+  }) as unknown as TablesInsert<'marketing_actions'>;
+
+const fromDb = (row: MarketingActionRow): MarketingAction => ({
+  ...row,
+  status: row.status as MarketingAction['status'],
+  target_criteria: (row.target_criteria || {}) as TargetCriteria,
+  action_items: parseActionItems(row.action_items),
+});
 
 export interface BookingActionTracking {
   id: string;
@@ -72,35 +140,21 @@ export const useMarketingActions = () => {
         .order('created_at', { ascending: false });
 
       if (error) throw error;
-      return data as MarketingAction[];
+      return ((data || []) as MarketingActionRow[]).map(fromDb);
     },
   });
 
   // Create a new marketing action
   const createAction = useMutation({
-    mutationFn: async (action: {
-      name: string;
-      description?: string | null;
-      target_criteria: Record<string, any>;
-      start_date: string;
-      end_date?: string | null;
-      status: string;
-    }) => {
+    mutationFn: async (action: MarketingActionInput) => {
       const { data, error } = await supabase
         .from('marketing_actions')
-        .insert({
-          name: action.name,
-          description: action.description,
-          target_criteria: action.target_criteria,
-          start_date: action.start_date,
-          end_date: action.end_date,
-          status: action.status,
-        })
-        .select()
-        .single();
+        .insert(toDbInsert(action))
+        .select();
 
       if (error) throw error;
-      return data;
+      if (!data || data.length === 0) throw new Error('Aktion wurde nicht gespeichert');
+      return fromDb(data[0] as MarketingActionRow);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['marketing-actions'] });
@@ -114,24 +168,16 @@ export const useMarketingActions = () => {
 
   // Update a marketing action
   const updateAction = useMutation({
-    mutationFn: async ({ id, ...updates }: { 
-      id: string;
-      name?: string;
-      description?: string | null;
-      target_criteria?: Record<string, any>;
-      start_date?: string;
-      end_date?: string | null;
-      status?: string;
-    }) => {
+    mutationFn: async ({ id, ...updates }: Partial<MarketingActionInput> & { id: string }) => {
       const { data, error } = await supabase
         .from('marketing_actions')
-        .update(updates)
+        .update(toDbUpdate(updates))
         .eq('id', id)
-        .select()
-        .single();
+        .select();
 
       if (error) throw error;
-      return data;
+      if (!data || data.length === 0) throw new Error('Aktion wurde nicht geändert');
+      return fromDb(data[0] as MarketingActionRow);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['marketing-actions'] });
@@ -176,19 +222,12 @@ export const useMarketingActions = () => {
 // ---------------------------------------------------------------------------
 // Zielgruppe einer Aktion ermitteln (überarbeitet 13.12.2026)
 // ---------------------------------------------------------------------------
-// Behoben:
-//   - "min_stays" (Stammgäste) wurde bisher NICHT ausgewertet -> die Karte
-//     zeigte alle künftigen Buchungen (z. B. 13 statt 3).
-//   - Der Aktionszeitraum (start_date / end_date) wurde ignoriert.
-//   - Gastname fehlte in der Detailliste (Spalte wurde nicht geladen).
-// Neu:
-//   - Kriterien "Treuestufen" (loyalty_levels) und "nur VIP" (vip_only),
-//     berechnet über src/lib/guestLoyalty.ts mit den Werten aus den Einstellungen.
-//
-// Kriterien-Prüfung: src/lib/marketingCriteria.ts (gemeinsam mit
-// useBookingMarketingActions). Gäste werden ausschließlich über guest_id
-// identifiziert, Gastdaten kommen aus der guests-Relation (AGENTS.md).
-// Aufenthalte/Umsatz eines Gastes = alle nicht stornierten Buchungen, auch künftige.
+// - Zielgruppe: Gruppe (Kriterien) ODER einzelne Gäste, Prüfung zentral in
+//   src/lib/marketingCriteria.ts (gemeinsam mit useBookingMarketingActions).
+// - Nur Buchungen mit Anreise im Aktionszeitraum.
+// - Gäste ausschließlich über guest_id, Gastdaten aus der guests-Relation (AGENTS.md).
+// - Aufenthalte/Umsatz eines Gastes = alle nicht stornierten Ferienbuchungen, auch künftige.
+// - Dieselbe Funktion liefert die Live-Vorschau im Dialog (useActionPreview).
 
 export interface ActionBooking {
   id: string;
@@ -208,9 +247,20 @@ export interface ActionBooking {
   external_rating: number | null;
   normalized_rating: number | null;
   platform: string | null;
+  house_id: string | null;
   houses: { id: string; name: string } | null;
   house_name: string;
   loyalty: GuestLoyaltyInfo;
+}
+
+export interface TrackedBooking extends ActionBooking {
+  actionApplied: boolean;
+  appliedAt: string | null;
+  trackingNotes: string | null;
+  trackingId: string | null;
+  itemsDone: Record<string, string>; // item_id -> ISO-Zeitpunkt
+  emailSentAt: string | null;
+  rating: number | null;
 }
 
 export interface ActionGuest {
@@ -226,23 +276,23 @@ export interface ActionGuest {
 }
 
 export interface ActionData {
-  planning: (ActionBooking & { actionApplied: boolean; appliedAt: string | null; trackingNotes: string | null; trackingId: string | null; rating: number | null })[];
-  evaluation: (ActionBooking & { actionApplied: boolean; appliedAt: string | null; trackingNotes: string | null; trackingId: string | null; rating: number | null })[];
+  planning: TrackedBooking[];
+  evaluation: TrackedBooking[];
   guests: ActionGuest[];
   stats: ActionStats;
 }
 
 const dateOnly = (v: string) => (v || '').slice(0, 10);
 
-async function loadActionData(action: MarketingAction, loyaltySettings: GuestLoyaltySettings): Promise<ActionData> {
+async function loadActionData(draft: ActionTargetDraft, loyaltySettings: GuestLoyaltySettings): Promise<ActionData> {
   const today = todayISO();
-  const criteria = action.target_criteria || {};
+  const criteria = draft.target_criteria || {};
 
   // Alle Ferienbuchungen (nicht storniert) – nötig, um Aufenthalte/Umsatz je Gast zu zählen
   const { data: raw, error } = await supabase
     .from('bookings')
     .select(`
-      id, guest_id,
+      id, guest_id, house_id,
       check_in, check_out, number_of_guests, number_of_children,
       status, booking_amount, external_rating, normalized_rating, platform,
       guests!bookings_guest_id_fkey(id, name, email, nationality, is_flagged),
@@ -255,51 +305,56 @@ async function loadActionData(action: MarketingAction, loyaltySettings: GuestLoy
 
   const loyaltyMap = buildGuestLoyaltyMap(raw || [], loyaltySettings);
 
-  const all: ActionBooking[] = (raw || []).map((b) => {
-    return {
-      id: b.id,
-      guest_id: b.guest_id,
-      guest_key: b.guest_id,
-      guest_name: getGuestName(b),
-      guest_email: getGuestEmail(b),
-      is_flagged: !!b.guests?.is_flagged,
-      nationality: getGuestNationality(b),
-      check_in: b.check_in,
-      check_out: b.check_out,
-      nights: nightsBetween(b.check_in, b.check_out),
-      number_of_guests: b.number_of_guests,
-      number_of_children: b.number_of_children,
-      status: b.status,
-      booking_amount: b.booking_amount,
-      external_rating: b.external_rating,
-      normalized_rating: b.normalized_rating,
-      platform: b.platform,
-      houses: b.houses ? { id: b.houses.id, name: b.houses.name } : null,
-      house_name: b.houses?.name || 'Unbekannt',
-      loyalty: loyaltyMap.get(b.guest_id) || EMPTY_LOYALTY,
-    };
-  });
+  const all: ActionBooking[] = (raw || []).map((b) => ({
+    id: b.id,
+    guest_id: b.guest_id as string,
+    guest_key: b.guest_id as string,
+    guest_name: getGuestName(b),
+    guest_email: getGuestEmail(b),
+    is_flagged: !!b.guests?.is_flagged,
+    nationality: getGuestNationality(b),
+    check_in: b.check_in,
+    check_out: b.check_out,
+    nights: nightsBetween(b.check_in, b.check_out),
+    number_of_guests: b.number_of_guests,
+    number_of_children: b.number_of_children,
+    status: b.status,
+    booking_amount: b.booking_amount,
+    external_rating: b.external_rating,
+    normalized_rating: b.normalized_rating,
+    platform: b.platform,
+    house_id: b.house_id,
+    houses: b.houses ? { id: b.houses.id, name: b.houses.name } : null,
+    house_name: b.houses?.name || 'Unbekannt',
+    loyalty: loyaltyMap.get(b.guest_id as string) || EMPTY_LOYALTY,
+  }));
 
-  const inPeriod = (b: ActionBooking) => isInActionPeriod(b.check_in, action);
+  const matches = all.filter((b) => matchesTarget(b, criteria));
+  const inPeriod = (b: ActionBooking) => isInActionPeriod(b.check_in, draft);
 
-  const matches = all.filter(
-    (b) => matchesGuestCriteria(b.loyalty, b.nationality, criteria) && matchesBookingCriteria(b, criteria),
-  );
+  // Tracking nur für gespeicherte Aktionen
+  let trackingData: TrackingRow[] = [];
+  if (draft.id) {
+    const { data, error: trackingError } = await supabase
+      .from('booking_action_tracking')
+      .select('*')
+      .eq('action_id', draft.id);
+    if (trackingError) throw trackingError;
+    trackingData = (data || []) as TrackingRow[];
+  }
 
-  const { data: trackingData, error: trackingError } = await supabase
-    .from('booking_action_tracking')
-    .select('*')
-    .eq('action_id', action.id);
-  if (trackingError) throw trackingError;
-
-  const withTracking = (b: ActionBooking) => {
-    const t = trackingData?.find((x) => x.booking_id === b.id);
+  const withTracking = (b: ActionBooking): TrackedBooking => {
+    const t = trackingData.find((x) => x.booking_id === b.id);
     return {
       ...b,
       actionApplied: t?.action_applied || false,
       appliedAt: t?.applied_at || null,
       trackingNotes: t?.notes || null,
       trackingId: t?.id || null,
+      itemsDone: (t?.items_done && typeof t.items_done === 'object' && !Array.isArray(t.items_done)
+        ? (t.items_done as Record<string, string>)
+        : {}),
+      emailSentAt: t?.email_sent_at || null,
       rating: b.normalized_rating,
     };
   };
@@ -315,8 +370,8 @@ async function loadActionData(action: MarketingAction, loyaltySettings: GuestLoy
     .filter((b) => b.actionApplied)
     .sort((a, b) => b.check_in.localeCompare(a.check_in));
 
-  // Gäste der Zielgruppe (für E-Mail-Aktionen): Gast-Kriterien erfüllt und
-  // mindestens eine Buchung erfüllt die Buchungs-Kriterien.
+  // Gäste der Zielgruppe (für E-Mail): mindestens eine passende Buchung,
+  // bei "einzelne Gäste" alle gewählten Gäste (auch ohne Buchung im Zeitraum).
   const planningKeys = new Set(planning.map((b) => b.guest_key));
   const guestMap = new Map<string, ActionGuest>();
   for (const b of matches) {
@@ -366,13 +421,28 @@ async function loadActionData(action: MarketingAction, loyaltySettings: GuestLoy
   };
 }
 
+const useLoyalty = () => {
+  const { data: rawLoyalty, isLoading } = useGuestLoyaltySettings();
+  return { loyalty: withLoyaltyDefaults(rawLoyalty), isLoading };
+};
+
 export const useActionData = (action: MarketingAction | null | undefined) => {
-  const { data: rawLoyalty, isLoading: loyaltyLoading } = useGuestLoyaltySettings();
-  const loyalty = withLoyaltyDefaults(rawLoyalty);
+  const { loyalty, isLoading } = useLoyalty();
   return useQuery({
     queryKey: ['action-data', action?.id, action?.target_criteria, action?.start_date, action?.end_date, loyalty],
     queryFn: () => loadActionData(action as MarketingAction, loyalty),
-    enabled: !!action?.id && !loyaltyLoading,
+    enabled: !!action?.id && !isLoading,
+  });
+};
+
+// Live-Vorschau im Dialog: wen trifft die aktuelle (ungespeicherte) Auswahl?
+export const useActionPreview = (draft: ActionTargetDraft, enabled: boolean) => {
+  const { loyalty, isLoading } = useLoyalty();
+  return useQuery({
+    queryKey: ['action-preview', draft.target_criteria, draft.start_date, draft.end_date, loyalty],
+    queryFn: () => loadActionData({ ...draft, id: undefined }, loyalty),
+    enabled: enabled && !isLoading && !!draft.start_date,
+    staleTime: 30 * 1000,
   });
 };
 
@@ -387,63 +457,130 @@ export const useAffectedBookings = (action: MarketingAction, mode: 'planning' | 
   return { ...q, data: q.data?.[mode] };
 };
 
+// ---------------------------------------------------------------------------
+// Erledigt-Status je Buchung
+// ---------------------------------------------------------------------------
+// Schreibt immer mit .select() und prüft die Zeilenzahl (AGENTS.md).
+async function upsertTracking(
+  bookingId: string,
+  actionId: string,
+  patch: TrackingPatch,
+) {
+  const { data: existing, error: readError } = await supabase
+    .from('booking_action_tracking')
+    .select('id')
+    .eq('booking_id', bookingId)
+    .eq('action_id', actionId)
+    .maybeSingle();
+  if (readError) throw readError;
+
+  const { data, error } = existing
+    ? await supabase
+        .from('booking_action_tracking')
+        .update(patch as TablesUpdate<'booking_action_tracking'>)
+        .eq('id', existing.id)
+        .select('id')
+    : await supabase
+        .from('booking_action_tracking')
+        .insert({ booking_id: bookingId, action_id: actionId, ...patch } as TablesInsert<'booking_action_tracking'>)
+        .select('id');
+  if (error) throw error;
+  if (!data || data.length === 0) throw new Error('Status wurde nicht gespeichert');
+}
+
 export const useBookingActionTracking = () => {
   const queryClient = useQueryClient();
 
   const toggleActionApplied = useMutation({
-    mutationFn: async ({ 
-      bookingId, 
-      actionId, 
-      applied, 
-      notes 
-    }: { 
-      bookingId: string; 
-      actionId: string; 
+    mutationFn: async ({
+      bookingId,
+      actionId,
+      applied,
+      notes,
+    }: {
+      bookingId: string;
+      actionId: string;
       applied: boolean;
       notes?: string;
     }) => {
-      // Try to update existing or insert new
-      const { data: existing } = await supabase
-        .from('booking_action_tracking')
-        .select('id')
-        .eq('booking_id', bookingId)
-        .eq('action_id', actionId)
-        .single();
-
-      if (existing) {
-        const { error } = await supabase
-          .from('booking_action_tracking')
-          .update({
-            action_applied: applied,
-            applied_at: applied ? new Date().toISOString() : null,
-            notes: notes || null,
-          })
-          .eq('id', existing.id);
-
-        if (error) throw error;
-      } else {
-        const { error } = await supabase
-          .from('booking_action_tracking')
-          .insert({
-            booking_id: bookingId,
-            action_id: actionId,
-            action_applied: applied,
-            applied_at: applied ? new Date().toISOString() : null,
-            notes: notes || null,
-          });
-
-        if (error) throw error;
-      }
+      await upsertTracking(bookingId, actionId, {
+        action_applied: applied,
+        applied_at: applied ? new Date().toISOString() : null,
+        ...(notes !== undefined ? { notes: notes || null } : {}),
+      });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['action-data'] });
+      queryClient.invalidateQueries({ queryKey: ['booking-action-tracking'] });
       toast.success('Status aktualisiert');
     },
     onError: (error) => {
       toast.error('Fehler beim Aktualisieren');
-      console.error(error);
+      console.error('[useBookingActionTracking]', error);
     },
   });
 
-  return { toggleActionApplied };
+  // Eine Maßnahme (z. B. "Geschenk hinlegen") bei einer Buchung abhaken.
+  // Sind alle Maßnahmen erledigt, gilt die Aktion für die Buchung als angewendet.
+  const toggleItemDone = useMutation({
+    mutationFn: async ({
+      booking,
+      actionId,
+      itemId,
+      done,
+      allItemIds,
+    }: {
+      booking: TrackedBooking;
+      actionId: string;
+      itemId: string;
+      done: boolean;
+      allItemIds: string[];
+    }) => {
+      const next = { ...booking.itemsDone };
+      if (done) next[itemId] = new Date().toISOString();
+      else delete next[itemId];
+      const allDone = allItemIds.length > 0 && allItemIds.every((id) => next[id]);
+      await upsertTracking(booking.id, actionId, {
+        items_done: next as unknown as Json,
+        action_applied: allDone,
+        applied_at: allDone ? new Date().toISOString() : null,
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['action-data'] });
+      queryClient.invalidateQueries({ queryKey: ['booking-action-tracking'] });
+    },
+    onError: (error) => {
+      toast.error('Fehler beim Speichern');
+      console.error('[useBookingActionTracking.toggleItemDone]', error);
+    },
+  });
+
+  return { toggleActionApplied, toggleItemDone };
 };
+
+// Nach dem E-Mail-Versand: Versandzeitpunkt je Buchung vermerken
+// alsoApplied: Aktion gleichzeitig als angewendet markieren (nur sinnvoll,
+// wenn die Aktion keine Maßnahmen vor Ort hat).
+export async function markActionEmailSent(
+  bookingIds: string[],
+  actionId: string,
+  note: string,
+  alsoApplied = false,
+): Promise<number> {
+  let failed = 0;
+  const now = new Date().toISOString();
+  for (const id of bookingIds) {
+    try {
+      await upsertTracking(id, actionId, {
+        email_sent_at: now,
+        notes: note,
+        ...(alsoApplied ? { action_applied: true, applied_at: now } : {}),
+      });
+    } catch (e) {
+      failed++;
+      console.error('[markActionEmailSent]', id, e);
+    }
+  }
+  return failed;
+}
