@@ -8,7 +8,7 @@ import { format } from 'date-fns';
 import { de } from 'date-fns/locale';
 import { cn } from '@/lib/utils';
 import { AlertTriangle } from 'lucide-react';
-import { LOYALTY_BADGE_CLASS, LOYALTY_EMOJI, LOYALTY_LABELS, type LoyaltyLevel } from '@/lib/guestLoyalty';
+import { DORMANT_BADGE_CLASS, LOYALTY_BADGE_CLASS, LOYALTY_EMOJI, LOYALTY_LABELS, type LoyaltyLevel } from '@/lib/guestLoyalty';
 
 import GuestDetailsDialog from './GuestDetailsDialog';
 import GuestEmailDialog from './GuestEmailDialog';
@@ -29,6 +29,8 @@ interface Guest {
   category: 'new' | 'returning';
   loyalty_level?: LoyaltyLevel;
   is_vip?: boolean;
+  is_dormant?: boolean;
+  total_nights?: number;
 }
 
 interface GuestListProps {
@@ -146,6 +148,11 @@ const GuestList = ({ guests, isLoading }: GuestListProps) => {
                       👑 VIP
                     </Badge>
                   )}
+                  {guest.is_dormant && (
+                    <Badge variant="outline" className={DORMANT_BADGE_CLASS} title="Letzte Anreise liegt länger zurück als unter Einstellungen → Treuestufen eingestellt">
+                      💤 Ruhend
+                    </Badge>
+                  )}
                 </div>
 
                 {/* Buchungsliste */}
@@ -222,6 +229,11 @@ const GuestList = ({ guests, isLoading }: GuestListProps) => {
                   <span className="font-medium">
                     €{guest.total_revenue.toLocaleString('de-DE', { minimumFractionDigits: 2 })}
                   </span>
+                  {typeof guest.total_nights === 'number' && guest.total_nights > 0 && (
+                    <span className="text-muted-foreground">
+                      · {guest.stay_count} {guest.stay_count === 1 ? 'Aufenthalt' : 'Aufenthalte'}, {guest.total_nights} Nächte
+                    </span>
+                  )}
                   {(() => {
                     const cancelledCount = guest.bookings.filter((b: any) => b.status === 'cancelled').length;
                     if (cancelledCount > 0) {

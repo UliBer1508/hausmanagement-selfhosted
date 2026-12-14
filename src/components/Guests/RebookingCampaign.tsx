@@ -25,7 +25,7 @@ import {
 } from '@/hooks/useRebookingScore';
 import { supabase } from '@/integrations/supabase/client';
 import { useContactSettings, ContactSettings, useGuestLoyaltySettings } from '@/hooks/useSystemSettings';
-import { computeLoyaltyLevel, isVipGuest, withLoyaltyDefaults } from '@/lib/guestLoyalty';
+import { computeLoyaltyLevel, withLoyaltyDefaults } from '@/lib/guestLoyalty';
 import { Input } from '@/components/ui/input';
 import { replacePlaceholders } from '@/lib/emailPlaceholders';
 
@@ -198,7 +198,7 @@ function OfferDialog({ guest, open, onOpenChange }: OfferDialogProps) {
             average_stay_duration: guest.avg_stay_nights,
             preferred_seasons: guest.preferred_season ? [guest.preferred_season] : [],
             // Treuestufe nach Einstellungen (13.12.2026; vorher eigene Stufen high/medium/low)
-            loyalty_level: computeLoyaltyLevel(guest.stay_count, guest.total_revenue, loyalty),
+            loyalty_level: computeLoyaltyLevel({ stays: guest.stay_count, nights: guest.total_nights }, loyalty),
             last_house: guest.last_house,
             months_away: guest.months_since_last_stay,
             bookings: [],
@@ -517,8 +517,8 @@ interface GuestRowProps {
 }
 
 function GuestRow({ guest, onOffer }: GuestRowProps) {
-  const { data: rawLoyalty } = useGuestLoyaltySettings();
-  const isVip = isVipGuest(guest.stay_count, guest.total_revenue, withLoyaltyDefaults(rawLoyalty));
+  // VIP: Häkchen am Gast (14.12.2026)
+  const isVip = guest.is_vip;
   const urgency = {
     critical: 'border-l-red-400',
     at_risk: 'border-l-amber-400',

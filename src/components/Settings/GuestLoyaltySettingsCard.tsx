@@ -10,29 +10,29 @@ import { supabase } from '@/integrations/supabase/client';
 import { useGuestLoyaltySettings } from '@/hooks/useSystemSettings';
 import {
   DEFAULT_GUEST_LOYALTY_SETTINGS,
+  DORMANT_BADGE_CLASS,
   LOYALTY_BADGE_CLASS,
   LOYALTY_EMOJI,
   LOYALTY_LABELS,
   buildGuestLoyaltyMap,
-  computeLoyaltyLevel,
-  isVipGuest,
   withLoyaltyDefaults,
   type GuestLoyaltySettings,
   type LoyaltyLevel,
 } from '@/lib/guestLoyalty';
 import { useToast } from '@/hooks/use-toast';
 
-// Einstellungen für Treuestufen und VIP-Regel. Logik: src/lib/guestLoyalty.ts.
+// Einstellungen für Treuestufen und "ruhend". Logik: src/lib/guestLoyalty.ts.
 // Wirkt auf: Gäste-Segmente, Gästeliste (Abzeichen), Marketing-Aktionen
-// (Zielgruppe nach Treuestufe / nur VIP) und die KI-Mails.
+// (Zielgruppe nach Treuestufe) und die KI-Mails.
+// VIP wird seit 14.12.2026 nicht mehr berechnet, sondern am Gast angehakt.
 
-type RowKey = keyof GuestLoyaltySettings;
+type LevelKey = 'returning' | 'gold' | 'platinum';
+type Field = 'min_stays' | 'min_nights';
 
-const ROWS: { key: RowKey; label: string; hint: string }[] = [
-  { key: 'returning', label: `${LOYALTY_EMOJI.returning} Stammgast`, hint: 'Unterste Treuestufe nach „Neu“' },
-  { key: 'gold', label: `${LOYALTY_EMOJI.gold} Gold`, hint: 'Mittlere Stufe' },
-  { key: 'platinum', label: `${LOYALTY_EMOJI.platinum} Platinum`, hint: 'Höchste Stufe' },
-  { key: 'vip', label: '👑 VIP', hint: 'Eigene Markierung, unabhängig von der Stufe' },
+const ROWS: { key: LevelKey; label: string; hint: string; nights: boolean }[] = [
+  { key: 'returning', label: `${LOYALTY_EMOJI.returning} Stammgast`, hint: 'Wer wiederkommt (mind. 2)', nights: false },
+  { key: 'gold', label: `${LOYALTY_EMOJI.gold} Gold`, hint: 'Aufenthalte ODER Nächte', nights: true },
+  { key: 'platinum', label: `${LOYALTY_EMOJI.platinum} Platinum`, hint: 'Aufenthalte ODER Nächte', nights: true },
 ];
 
 export default function GuestLoyaltySettingsCard() {
@@ -50,7 +50,7 @@ export default function GuestLoyaltySettingsCard() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('bookings')
-        .select('guest_id, status, booking_amount, houses!bookings_house_id_fkey!inner(rental_type)')
+        .select('guest_id, status, booking_amount, check_in, check_out, guests!bookings_guest_id_fkey(is_vip), houses!bookings_house_id_fkey!inner(rental_type)')
         .eq('houses.rental_type', 'tourist')
         .neq('status', 'cancelled');
       if (error) throw error;
@@ -61,30 +61,42 @@ export default function GuestLoyaltySettingsCard() {
   const preview = useMemo(() => {
     const counts: Record<LoyaltyLevel, number> = { new: 0, returning: 0, gold: 0, platinum: 0 };
     let vip = 0;
-    if (!bookings) return { counts, vip, total: 0 };
+    let dormant = 0;
+    if (!bookings) return { counts, vip, dormant, total: 0 };
     const map = buildGuestLoyaltyMap(bookings, local);
     map.forEach((g) => {
-      counts[computeLoyaltyLevel(g.stays, g.revenue, local)] += 1;
-      if (isVipGuest(g.stays, g.revenue, local)) vip += 1;
+      counts[g.level] += 1;
+      if (g.vip) vip += 1;
+      if (g.dormant) dormant += 1;
     });
-    return { counts, vip, total: map.size };
+    return { counts, vip, dormant, total: map.size };
   }, [bookings, local]);
 
-  const setValue = (key: RowKey, field: 'min_stays' | 'min_revenue', raw: string) => {
-    const v = raw === '' ? 0 : parseFloat(raw);
-    setLocal((prev) => ({
-      ...prev,
-      [key]: { ...prev[key], [field]: Number.isFinite(v) && v >= 0 ? v : 0 },
-    }));
+  const toNumber = (raw: string) => {
+    const v = raw === '' ? 0 : parseInt(raw, 10);
+    return Number.isFinite(v) && v >= 0 ? v : 0;
+  };
+
+  const setValue = (key: LevelKey, field: Field, raw: string) => {
+    setLocal((prev) => ({ ...prev, [key]: { ...prev[key], [field]: toNumber(raw) } }));
   };
 
   const handleSave = async () => {
-    if (local.gold.min_revenue > local.platinum.min_revenue) {
-      toast({
-        variant: 'destructive',
-        title: 'Bitte prüfen',
-        description: 'Der Umsatz für Platinum sollte nicht unter dem für Gold liegen.',
-      });
+    const problems: string[] = [];
+    if (local.returning.min_stays < 2) problems.push('Stammgast braucht mindestens 2 Aufenthalte.');
+    (['gold', 'platinum'] as const).forEach((k) => {
+      if (local[k].min_stays === 0 && local[k].min_nights === 0) {
+        problems.push(`${LOYALTY_LABELS[k]}: Aufenthalte oder Nächte angeben (beide 0 = nie erreichbar).`);
+      }
+    });
+    if (
+      local.platinum.min_stays > 0 && local.gold.min_stays > 0 && local.platinum.min_stays < local.gold.min_stays
+    ) problems.push('Platinum sollte nicht weniger Aufenthalte verlangen als Gold.');
+    if (
+      local.platinum.min_nights > 0 && local.gold.min_nights > 0 && local.platinum.min_nights < local.gold.min_nights
+    ) problems.push('Platinum sollte nicht weniger Nächte verlangen als Gold.');
+    if (problems.length > 0) {
+      toast({ variant: 'destructive', title: 'Bitte prüfen', description: problems.join(' ') });
       return;
     }
     try {
@@ -114,49 +126,68 @@ export default function GuestLoyaltySettingsCard() {
       <CardContent className="space-y-4">
         <div className="text-sm text-muted-foreground space-y-2">
           <p>
-            Jeder Gast bekommt automatisch die <strong>höchste</strong> Stufe, deren
-            Mindestwerte er erreicht. Die Stufen bauen aufeinander auf: <strong>Gold und
-            Platinum gibt es nur für Stammgäste</strong> – ein einzelner teurer Aufenthalt
-            reicht nicht. Gezählt werden alle nicht stornierten Buchungen, auch künftige;
-            Umsatz ist die Summe der Buchungsbeträge.
+            Wie bei Hotel-Treueprogrammen zählen <strong>Aufenthalte und Nächte</strong>,
+            nicht der Umsatz. Für Gold und Platinum reicht <strong>eines von beiden</strong>.
+            Die Stufen bauen aufeinander auf: Gold und Platinum gibt es nur für
+            Stammgäste – ein einzelner langer Aufenthalt reicht nicht. Gezählt werden alle
+            nicht stornierten Buchungen, auch künftige. 0 schaltet ein Kriterium ab.
           </p>
           <p>
-            <strong>VIP</strong> ist eine eigene Markierung. Ein Gast kann also z. B.
-            „Gold“ und zugleich VIP sein. Beides kannst du in Marketing-Aktionen als
-            Zielgruppe wählen.
+            <strong>VIP</strong> wird nicht berechnet: Du hakst es beim Gast an (Gäste →
+            Gast bearbeiten). <strong>Ruhend</strong> heißt: letzte Anreise länger her als
+            unten eingestellt – die Stufe bleibt, der Gast ist Kandidat für eine Rückhol-Aktion.
           </p>
         </div>
 
         <div className="space-y-3 pt-2 border-t">
-          <div className="grid grid-cols-[1fr_6rem_7rem] gap-3 text-xs text-muted-foreground">
+          <div className="grid grid-cols-[1fr_6rem_6rem] gap-3 text-xs text-muted-foreground">
             <span />
             <span className="text-right">min. Aufenthalte</span>
-            <span className="text-right">min. Umsatz (€)</span>
+            <span className="text-right">oder min. Nächte</span>
           </div>
-          {ROWS.map(({ key, label, hint }) => (
-            <div key={key} className="grid grid-cols-[1fr_6rem_7rem] gap-3 items-center">
+          {ROWS.map(({ key, label, hint, nights }) => (
+            <div key={key} className="grid grid-cols-[1fr_6rem_6rem] gap-3 items-center">
               <div>
                 <Label>{label}</Label>
                 <p className="text-xs text-muted-foreground">{hint}</p>
               </div>
               <Input
                 type="number"
-                min={1}
+                min={key === 'returning' ? 2 : 0}
                 step={1}
                 className="text-right"
                 value={local[key].min_stays}
                 onChange={(e) => setValue(key, 'min_stays', e.target.value)}
               />
-              <Input
-                type="number"
-                min={0}
-                step={100}
-                className="text-right"
-                value={local[key].min_revenue}
-                onChange={(e) => setValue(key, 'min_revenue', e.target.value)}
-              />
+              {nights ? (
+                <Input
+                  type="number"
+                  min={0}
+                  step={1}
+                  className="text-right"
+                  value={local[key].min_nights}
+                  onChange={(e) => setValue(key, 'min_nights', e.target.value)}
+                />
+              ) : (
+                <span className="text-right text-xs text-muted-foreground">–</span>
+              )}
             </div>
           ))}
+          <div className="grid grid-cols-[1fr_6rem_6rem] gap-3 items-center pt-2 border-t">
+            <div>
+              <Label>💤 Ruhend nach</Label>
+              <p className="text-xs text-muted-foreground">Monate seit der letzten Anreise (0 = aus)</p>
+            </div>
+            <Input
+              type="number"
+              min={0}
+              step={1}
+              className="text-right"
+              value={local.dormant_months}
+              onChange={(e) => setLocal((prev) => ({ ...prev, dormant_months: toNumber(e.target.value) }))}
+            />
+            <span className="text-xs text-muted-foreground">Monate</span>
+          </div>
         </div>
 
         <div className="rounded-lg bg-muted/50 p-3 text-xs space-y-2">
@@ -169,8 +200,11 @@ export default function GuestLoyaltySettingsCard() {
                 {LOYALTY_EMOJI[lvl]} {LOYALTY_LABELS[lvl]}: {preview.counts[lvl]}
               </Badge>
             ))}
+            <Badge variant="outline" className={DORMANT_BADGE_CLASS}>
+              💤 Ruhend: {preview.dormant}
+            </Badge>
             <Badge variant="outline" className="bg-yellow-50 text-yellow-800">
-              👑 VIP: {preview.vip}
+              👑 VIP (angehakt): {preview.vip}
             </Badge>
           </div>
         </div>

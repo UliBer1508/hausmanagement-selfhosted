@@ -18,7 +18,7 @@ import RebookingCampaign from './RebookingCampaign';
 // Etappe 4: Gastfelder aus der guests-Relation (siehe guestHelpers.ts)
 import { withGuestData } from '@/lib/guestHelpers';
 import { useGuestLoyaltySettings } from '@/hooks/useSystemSettings';
-import { LOYALTY_LABELS, computeLoyaltyLevel, isReturningGuest, isVipGuest, withLoyaltyDefaults } from '@/lib/guestLoyalty';
+import { LOYALTY_LABELS, computeLoyaltyLevel, isReturningGuest, nightsOf, withLoyaltyDefaults } from '@/lib/guestLoyalty';
 
 const GuestManagement = () => {
   const [activeTab, setActiveTab] = useState('overview');
@@ -71,6 +71,8 @@ const GuestManagement = () => {
             bookings: [],
             total_revenue: 0,
             stay_count: 0,
+            total_nights: 0,
+            is_vip: false,
             last_stay: null,
             avg_guests: 0,
           });
@@ -80,6 +82,10 @@ const GuestManagement = () => {
         guest.bookings.push(booking);
         guest.total_revenue += booking.booking_amount || 0;
         guest.stay_count += 1;
+        // Lokal eng typisiert: withGuestData() liefert BookingWithGuest ohne diese Felder
+        const raw = booking as { check_in?: string; check_out?: string; guests?: { is_vip?: boolean | null } | null };
+        guest.total_nights += nightsOf(raw.check_in, raw.check_out);
+        if (raw.guests?.is_vip) guest.is_vip = true;
 
         // Find most recent stay
         if (!guest.last_stay || new Date(booking.check_in) > new Date(guest.last_stay)) {
@@ -120,8 +126,8 @@ const GuestManagement = () => {
           guest.last_stay ? new Date(guest.last_stay).toLocaleDateString('de-DE') : '',
           guest.avg_guests,
           isReturningGuest(guest.stay_count, loyalty) ? 'Stammgast' : 'Neuer Gast',
-          LOYALTY_LABELS[computeLoyaltyLevel(guest.stay_count, guest.total_revenue, loyalty)],
-          isVipGuest(guest.stay_count, guest.total_revenue, loyalty) ? 'ja' : 'nein'
+          LOYALTY_LABELS[computeLoyaltyLevel({ stays: guest.stay_count, nights: guest.total_nights }, loyalty)],
+          guest.is_vip ? 'ja' : 'nein'
         ].join(','))
       ];
 

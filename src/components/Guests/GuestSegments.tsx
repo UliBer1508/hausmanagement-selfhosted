@@ -8,6 +8,8 @@ import {
   LOYALTY_BADGE_CLASS,
   LOYALTY_EMOJI,
   LOYALTY_LABELS,
+  DORMANT_BADGE_CLASS,
+  VIP_DESCRIPTION,
   describeThreshold,
   withLoyaltyDefaults,
   type LoyaltyLevel,
@@ -136,6 +138,14 @@ const GuestSegments = () => {
               </div>
             ))}
           </div>
+          {loyalty.dormant_months > 0 && (
+            <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
+              <Badge variant="outline" className={DORMANT_BADGE_CLASS}>
+                💤 Ruhend: {segmentData.dormantCount ?? 0}
+              </Badge>
+              letzte Anreise länger als {loyalty.dormant_months} Monate her – Kandidaten für eine Rückhol-Aktion
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -149,7 +159,7 @@ const GuestSegments = () => {
               VIP Gäste
             </CardTitle>
             <div className="text-sm text-muted-foreground">
-              {describeThreshold(loyalty.vip)} · einstellbar unter Einstellungen → Treuestufen &amp; VIP
+              {VIP_DESCRIPTION}
             </div>
           </CardHeader>
           <CardContent>

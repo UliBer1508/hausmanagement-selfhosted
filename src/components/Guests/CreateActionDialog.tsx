@@ -37,6 +37,7 @@ import {
   LOYALTY_BADGE_CLASS,
   LOYALTY_LABELS,
   LOYALTY_LEVELS,
+  VIP_DESCRIPTION,
   describeThreshold,
   withLoyaltyDefaults,
   type LoyaltyLevel,
@@ -433,7 +434,7 @@ const CreateActionDialog = ({ open, onOpenChange, editAction }: CreateActionDial
                     <Checkbox checked={form.vip_only} onCheckedChange={(v) => set('vip_only', !!v)} />
                     <span>
                       Nur VIP-Gäste
-                      <span className="block text-xs text-muted-foreground">VIP = {describeThreshold(loyalty.vip)}</span>
+                      <span className="block text-xs text-muted-foreground">VIP = {VIP_DESCRIPTION}</span>
                     </span>
                   </label>
                   <label className="flex items-start gap-2 text-sm cursor-pointer">

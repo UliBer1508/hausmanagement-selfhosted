@@ -232,8 +232,9 @@ serve(async (req) => {
       .eq('status', 'active');
     const marketingActions = (marketingActionsData || []) as MarketingAction[];
 
-    // Treuestufe/VIP der Gäste (Aufenthalte + Umsatz aller nicht stornierten
-    // Ferienbuchungen) – nötig für Aktionen "ab Stammgast", "nur VIP" usw.
+    // Treuestufe/VIP der Gäste (Aufenthalte + Nächte aller nicht stornierten
+    // Ferienbuchungen; VIP = Häkchen am Gast) – nötig für Aktionen
+    // "ab Stammgast", "nur VIP" usw. Regel: _shared/marketingMatch.ts (14.12.2026).
     const loyaltyByGuest = new Map<string, GuestLoyalty>();
     const contactGuestIds = [...new Set(guestContactReminders.map((b) => b.guest_id).filter(Boolean))];
     if (marketingActions.length > 0 && contactGuestIds.length > 0) {
@@ -241,20 +242,23 @@ serve(async (req) => {
         supabase.from('system_settings').select('value').eq('key', 'guest_loyalty_settings').maybeSingle(),
         supabase
           .from('bookings')
-          .select('guest_id, booking_amount, houses!bookings_house_id_fkey!inner(rental_type)')
+          .select('guest_id, check_in, check_out, guests!bookings_guest_id_fkey(is_vip), houses!bookings_house_id_fkey!inner(rental_type)')
           .in('guest_id', contactGuestIds)
           .eq('houses.rental_type', 'tourist')
           .neq('status', 'cancelled'),
       ]);
       const cfg = withLoyaltyDefaults(loyaltyRow?.value);
-      const agg = new Map<string, { s: number; r: number }>();
+      const agg = new Map<string, { s: number; n: number; vip: boolean }>();
       (history || []).forEach((h: any) => {
-        const cur = agg.get(h.guest_id) || { s: 0, r: 0 };
+        const cur = agg.get(h.guest_id) || { s: 0, n: 0, vip: false };
         cur.s += 1;
-        cur.r += Number(h.booking_amount) || 0;
+        if (h.check_in && h.check_out) {
+          cur.n += Math.max(0, Math.ceil((new Date(h.check_out).getTime() - new Date(h.check_in).getTime()) / 86400000));
+        }
+        if (h.guests?.is_vip) cur.vip = true;
         agg.set(h.guest_id, cur);
       });
-      agg.forEach((v, id) => loyaltyByGuest.set(id, guestLoyalty(v.s, v.r, cfg)));
+      agg.forEach((v, id) => loyaltyByGuest.set(id, guestLoyalty(v.s, v.n, v.vip, cfg)));
     }
 
     // Tracking für Gäste-Kontakt-Buchungen

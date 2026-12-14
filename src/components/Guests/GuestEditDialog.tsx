@@ -18,6 +18,7 @@ interface Guest {
   nationality?: string;
   guest_notes?: string;
   is_flagged?: boolean;
+  is_vip?: boolean;
   guest_street?: string;
   guest_city?: string;
   guest_postal_code?: string;
@@ -50,6 +51,7 @@ const GuestEditDialog = ({ guest, open, onOpenChange }: GuestEditDialogProps) =>
     guest_birth_date: guest.guest_birth_date || '',
     guest_travel_document: guest.guest_travel_document || '',
     is_flagged: guest.is_flagged || false,
+    is_vip: guest.is_vip || false,
   });
 
   // Sync formData when dialog opens or guest changes
@@ -62,6 +64,7 @@ const GuestEditDialog = ({ guest, open, onOpenChange }: GuestEditDialogProps) =>
         nationality: guest.nationality || '',
         guest_notes: guest.guest_notes || '',
         is_flagged: guest.is_flagged || false,
+        is_vip: guest.is_vip || false,
         guest_street: guest.guest_street || '',
         guest_city: guest.guest_city || '',
         guest_postal_code: guest.guest_postal_code || '',
@@ -100,6 +103,7 @@ const GuestEditDialog = ({ guest, open, onOpenChange }: GuestEditDialogProps) =>
             birth_date: data.guest_birth_date || null,
             travel_document: data.guest_travel_document || null,
             is_flagged: data.is_flagged || false,
+            is_vip: data.is_vip || false,
           })
           .eq('id', guest.id)
           .select('id');
@@ -148,6 +152,9 @@ const GuestEditDialog = ({ guest, open, onOpenChange }: GuestEditDialogProps) =>
       queryClient.invalidateQueries({ queryKey: ['bookings'] });
       queryClient.invalidateQueries({ queryKey: ['guests'] });
       queryClient.invalidateQueries({ queryKey: ['guests-with-bookings'] });
+      // VIP-Häkchen wirkt auf Segmente, Marketing-Aktionen und Treuestufen-Vorschau
+      ['guest-segments', 'action-data', 'action-preview', 'marketing-guest-history', 'loyalty-preview-bookings', 'rebooking-guests']
+        .forEach((key) => queryClient.invalidateQueries({ queryKey: [key] }));
       onOpenChange(false);
     },
     onError: (error) => {
@@ -345,6 +352,26 @@ const GuestEditDialog = ({ guest, open, onOpenChange }: GuestEditDialogProps) =>
               />
             </div>
           </div>
+
+          {/* VIP-Markierung (seit 14.12.2026 von Hand, nicht mehr berechnet) */}
+          {guest.id && (
+            <div className="flex items-start gap-3 p-3 border border-yellow-300 rounded-lg bg-yellow-50">
+              <Checkbox
+                id="is_vip"
+                checked={formData.is_vip}
+                onCheckedChange={(checked) => setFormData(prev => ({ ...prev, is_vip: !!checked }))}
+              />
+              <div className="space-y-1">
+                <Label htmlFor="is_vip" className="text-sm font-medium cursor-pointer">
+                  👑 VIP-Gast
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  Für Gäste, die dir besonders wichtig sind – unabhängig von Treuestufe und Umsatz.
+                  In Marketing-Aktionen als Zielgruppe „Nur VIP-Gäste“ wählbar.
+                </p>
+              </div>
+            </div>
+          )}
 
           {/* Problem-Gast Markierung */}
           {guest.id && (
