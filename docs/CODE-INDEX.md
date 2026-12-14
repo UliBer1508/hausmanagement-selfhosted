@@ -453,7 +453,9 @@ Grenzwerte in `system_settings.guest_loyalty_settings` (Format `version: 2`; äl
 Einträge ignoriert `withLoyaltyDefaults` und nimmt Startwerte), Karte
 `Settings/GuestLoyaltySettingsCard.tsx`,
 Hook `useGuestLoyaltySettings()` in `useSystemSettings.ts`. Gezählt werden alle
-nicht stornierten Ferienbuchungen eines Gastes (auch künftige), Schlüssel
+nicht stornierten Buchungen eines Gastes **in allen Häusern** (auch künftige; seit
+14.12.2026 ohne Filter `rental_type = 'tourist'`, damit Gäste des Venediger Chalets –
+bis 10/2026 Ferienhaus – erhalten bleiben; `bookings` enthält nur Ferienaufenthalte), Schlüssel
 **nur `guest_id`**. Genutzt von `useGuests` (Abzeichen in `GuestList`),
 `useGuestSegments` (`GuestSegments`, inkl. Stufenverteilung), `useMarketingActions`
 und `useBookingMarketingActions`.

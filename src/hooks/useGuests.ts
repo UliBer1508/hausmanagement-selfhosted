@@ -30,7 +30,7 @@ export const useGuests = (filters: GuestFilters = {}) => {
       if (guestsError) throw guestsError;
       if (!guests) return [];
 
-      // Step 2: Load all tourist bookings with guest_id
+      // Step 2: Load all bookings with guest_id (alle Häuser, siehe unten)
       // Etappe 4: Feld `nationality` aus der Liste entfernt — es wurde geladen,
       // aber nie gelesen (Z. 71 nimmt guest.nationality aus der guests-Tabelle).
       const { data: bookings, error: bookingsError } = await supabase
@@ -40,7 +40,9 @@ export const useGuests = (filters: GuestFilters = {}) => {
           status, booking_amount, house_id,
           houses!bookings_house_id_fkey!inner(id, name, rental_type)
         `)
-        .eq('houses.rental_type', 'tourist')
+        // Gästehistorie über ALLE Häuser (14.12.2026): `bookings` enthält nur Ferienaufenthalte
+        // (Dauermieter laufen über Mietverträge). Gäste aus dem Venediger Chalet (bis 10/2026
+        // Ferienhaus) zählen so weiter für Treuestufe und Marketing – Kandidaten fürs Wald Chalet.
         .not('guest_id', 'is', null);
 
       if (bookingsError) throw bookingsError;
@@ -184,7 +186,7 @@ export const useGuestStatsWithYear = (selectedYear?: number) => {
       const { data: allBookings, error: allBookingsError } = await supabase
         .from('bookings')
         .select('id, guest_id, check_in, houses!bookings_house_id_fkey!inner(rental_type)')
-        .eq('houses.rental_type', 'tourist')
+        // alle Häuser – siehe Begründung in useGuests oben (14.12.2026)
         .neq('status', 'cancelled')
         .not('guest_id', 'is', null);
 
@@ -211,7 +213,7 @@ export const useGuestStatsWithYear = (selectedYear?: number) => {
           booking_amount, status,
           houses!bookings_house_id_fkey!inner(rental_type)
         `)
-        .eq('houses.rental_type', 'tourist')
+        // alle Häuser – siehe Begründung in useGuests oben (14.12.2026)
         .neq('status', 'cancelled');
 
       if (selectedYear) {
@@ -361,7 +363,7 @@ export const useGuestSegments = () => {
           check_in, check_out, booking_amount, status,
           houses!bookings_house_id_fkey!inner(rental_type)
         `)
-        .eq('houses.rental_type', 'tourist')
+        // alle Häuser – siehe Begründung in useGuests oben (14.12.2026)
         .neq('status', 'cancelled');
 
       if (bookingsError) throw bookingsError;
