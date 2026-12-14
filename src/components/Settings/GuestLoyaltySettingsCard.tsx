@@ -51,7 +51,9 @@ export default function GuestLoyaltySettingsCard() {
       const { data, error } = await supabase
         .from('bookings')
         .select('guest_id, status, booking_amount, check_in, check_out, guests!bookings_guest_id_fkey(is_vip), houses!bookings_house_id_fkey!inner(rental_type)')
-        .eq('houses.rental_type', 'tourist')
+        // Gästehistorie über ALLE Häuser (14.12.2026): `bookings` enthält nur Ferienaufenthalte
+        // (Dauermieter laufen über Mietverträge). Gäste aus dem Venediger Chalet (bis 10/2026
+        // Ferienhaus) zählen so weiter für Treuestufe und Marketing – Kandidaten fürs Wald Chalet.
         .neq('status', 'cancelled');
       if (error) throw error;
       return data || [];

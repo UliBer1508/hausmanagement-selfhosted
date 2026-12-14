@@ -744,7 +744,9 @@ const GuestAnalytics = () => {
           houses!bookings_house_id_fkey!inner(name, rental_type, additional_fees),
           guests!bookings_guest_id_fkey(*)
         `)
-        .eq('houses.rental_type', 'tourist')
+        // Gästehistorie über ALLE Häuser (14.12.2026): `bookings` enthält nur Ferienaufenthalte
+        // (Dauermieter laufen über Mietverträge). Gäste aus dem Venediger Chalet (bis 10/2026
+        // Ferienhaus) zählen so weiter für Treuestufe und Marketing – Kandidaten fürs Wald Chalet.
         // Etappe 4: Filter auf guest_id statt auf die Kopiespalte
         .not('guest_id', 'is', null);
       

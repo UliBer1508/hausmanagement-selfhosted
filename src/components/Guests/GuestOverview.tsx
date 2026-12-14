@@ -7,14 +7,17 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useGuests } from '@/hooks/useGuests';
 
+// Häuser für den Filter: alle, in denen es Ferienbuchungen gab – auch das
+// Venediger Chalet (bis 10/2026 Ferienhaus). Die Gästeliste zeigt seit
+// 14.12.2026 die Historie über alle Häuser.
 const fetchTouristHouses = async () => {
   const { data, error } = await supabase
     .from('houses')
-    .select('id, name')
-    .eq('rental_type', 'tourist')
+    .select('id, name, bookings!bookings_house_id_fkey!inner(id)')
+    .limit(1, { referencedTable: 'bookings' })
     .order('name');
   if (error) throw error;
-  return data || [];
+  return (data || []).map(({ id, name }) => ({ id, name }));
 };
 
 const GuestOverview = () => {
