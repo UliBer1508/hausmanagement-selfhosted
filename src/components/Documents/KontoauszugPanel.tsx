@@ -17,8 +17,9 @@ import {
 /**
  * Kontoauszug prüfen und übernehmen (SQL 86 + SQL 92, 14.12.2026).
  *
- * EINE Komponente für beide Einstiege: Tab „Dokumente" (Status-Fenster eines
- * Kontoauszugs) und Tab „Mieter" → „Zahlungen" → „Kontoauszug importieren".
+ * Einziger Einstieg: Tab „Dokumente" — öffnet sich direkt nach dem Ablegen eines
+ * Kontoauszugs und später über dessen Status-Chip. Kein Upload aus anderen
+ * Modulen (Uli-Regel 14.12.2026: alle Dokumente laufen über die Dokumentenverwaltung).
  *
  * Ablauf: Datei lesen → Abgleich in der DB setzt je Zeile Ziel + Vorschlag →
  * Uli hakt ab → „Übernehmen" schreibt alles in einem Schritt

@@ -274,14 +274,20 @@ bezahlter Monat). Offene Beträge mit `openAmount(p)`. Genutzt von `TenantPaymen
 Erweitert den Abgleich oben zum **Import mit Prüfansicht**. Hochladen bleibt **immer manuell**
 (kein automatischer Ordner-Import — bewusste Entscheidung von Uli). Die Bankdaten sind führend.
 
+> ⚠️ **Uli-Regel:** Alle Dokumente laufen über die Dokumentenverwaltung. **Keine Upload-Knöpfe in
+> anderen Modulen** (ein Knopf „Kontoauszug importieren“ im Mieter-Modul wurde am 14.12.2026 wieder
+> entfernt). Kosten gehören zum Haus und zum jeweiligen Mieter → Haus bearbeiten → „Kosten“.
+> Neue Oberflächen dorthin, wo Uli in der Bedienung sucht — vorher fragen.
+
 | Was | Wo |
 |---|---|
-| Hochladen aus dem Mieter-Modul | **`Tenants/KontoauszugImport.tsx`** — öffnet den bestehenden `AblageDialog` (aus `DocumentsTab.tsx`) mit `preset` (Haus + Dokumenttyp mit Prüfung `kontoauszug`); `AblagePreset.onAbgelegt(documentId)` öffnet danach die Prüfansicht. Eingebaut in `TenantPayments.tsx` und `PropertyExpenses.tsx`. **Kein zweiter Upload-Weg** |
+| Hochladen | **Nur** 📄 Dokumente → Ablegen (Typ mit Prüfung `kontoauszug`, Haus zuordnen). `DocumentsTab` übergibt `AblagePreset.onAbgelegt`; ist das neue Dokument ein Kontoauszug, öffnet sich sofort das Status-Fenster mit der Prüfansicht (`geradeAbgelegt`) |
 | Prüfansicht | **`Documents/KontoauszugPanel.tsx`** (gleiche Komponente wie im Status-Fenster der Dokumente): Gruppen Miete / Nebenkosten / Objekt / Darlehen / Ferien / Ohne Zuordnung, Häkchen je Vorschlag, Ziel/Art/Kostenart änderbar, „Übernehmen (N)“, Regelliste |
 | Spalte „Klasse“ (FinanzManager-Export) | `lib/kontoauszug.ts` → Feld `klasse`; daraus erkennt `match_bank_statement` das Haus |
 | Zuordnungsregeln (Text in Kategorie/Zweck → Ziel) | Tabelle `bank_category_rules` (22 Startregeln `is_system`, eigene Regeln über „als Regel merken“) |
 | Miete mit abweichendem Betrag | Status `betrag_abweichend` → Aktion `betrag_uebernehmen`: `tenant_payments.amount` = Bankbetrag, Soll in **`tenant_payments.expected_amount`**, Notiz „zu klären“. Anzeige in `TenantPayments.tsx` („Soll … · +… zu klären“) |
-| Objektausgaben (Instandhaltung, Sanierung, Darlehen mit Zins/Tilgung/Restschuld, Nebenkosten, Erstattung) | Tabelle **`property_expenses`** (Eindeutigkeitsschutz gegen Doppelimport), Hook **`hooks/usePropertyExpenses.ts`** (`summiereAusgaben`), Tab **„Ausgaben“** = `Tenants/PropertyExpenses.tsx`; Zeile Ausgaben/Ergebnis in `ObjectPerformanceCard.tsx` |
+| Objektausgaben (Instandhaltung, Sanierung, Darlehen mit Zins/Tilgung/Restschuld, Nebenkosten, Erstattung) | Tabelle **`property_expenses`** (Eindeutigkeitsschutz gegen Doppelimport), Hook **`hooks/usePropertyExpenses.ts`** (`summiereAusgaben`), Anzeige **Haus bearbeiten → Reiter „Kosten“** = `Houses/HouseCostsTab.tsx` (nur Festvermietung, Spalte Mieter); Zeile Ausgaben/Ergebnis in `ObjectPerformanceCard.tsx` |
+| Mieter je Kostenzeile | `property_expenses.tenant_name`, beim Anlegen per Trigger `trg_property_expenses_set_tenant` aus `houses.tenant_info` festgeschrieben, wenn das Datum in die Vertragslaufzeit fällt (SQL 93) — bleibt bei Mieterwechsel erhalten |
 | Nebenkosten-Summen | DB-Funktion `utility_costs_from_expenses(house, year, cat)` — schreibt `utility_costs` nur, wenn leer oder selbst angelegt (Notiz „Summe aus Kontoauszügen (SQL 92)“); Handeingaben bleiben unberührt |
 | Übernehmen | DB-Funktionen `apply_bank_line(line_id, action, rematch)` (neu: `betrag_uebernehmen`, `als_ausgabe`) und `apply_bank_statement(document_id, line_ids[])`; Vorschlag je Zeile = berechnetes Feld `vorschlag` |
 | Max | Werkzeug `get_property_expenses` in `chat-assistant/festvermietung.ts` |
@@ -536,7 +542,6 @@ und ein Neu-Generieren derzeit fremde Abweichungen bei `bookings` mitbringt.
 | contracts | `TenantContracts.tsx` (+ `RentHistoryDialog`) |
 | payments | `TenantPayments.tsx` (+ `CreatePaymentDialog`, `EditPaymentDialog`, `MonthlyPaymentTimeline`) |
 | utilities | Nebenkosten: `UtilityCostsPanel` → `UtilityCostSettings`, `UtilityCostEntry`, `UtilityStatementGenerator` (+ `ExcelUtilityImport`) |
-| ausgaben | `PropertyExpenses.tsx` (+ `KontoauszugImport`) — Objektausgaben aus Kontoauszügen (SQL 92) |
 | analytics | `TenantAnalytics.tsx` (+ `OverallPerformance`, `ObjectPerformanceCard`) |
 | interessenten | `RentalInquiries.tsx` (+ `RentalOfferDialog` → `RentalApplicationPanel`, `RentalContractDialog`, `RentalTenantTakeoverDialog`; `RentalCalculationDialog`, `RentalContractDataDialog`) — Mietanfragen „Wohnen auf Zeit“ von der Website (18.11.2026); seit 29.11.2026 auch Vormerkungen (Filter „Warteliste“, SQL 77); seit 30.11.2026 Filter je Haus (`initialHouseId` aus `location.state.rentalHouseId`), Haus als Badge, Vertragsstand je Angebot (`useRentalContractsByOffer`) und „Mietvertrag öffnen“ direkt auf der Karte, leere E-Mail/Telefon = „folgt mit der Unterschrift“ (angenommen) bzw. „fehlt“; seit 30.11.2026 (SQL 84) **Testvorgänge** (`is_test`, „Angimi“) immer oben, gelb mit Badge TEST, unabhängig vom Filter, Knopf „Test zurücksetzen“ (`useResetTestContract` → RPC `reset_test_rental_contract`) |
 
@@ -732,7 +737,7 @@ angeboten bekommt, entscheidet allein `getCategoriesForHouse()` in
 - Mietvertrags-Karte: Reihenfolge Warmmiete (fett) · NK-Vorauszahlung · Kaltmiete · „Miete gültig seit" (letzte wirksame Mietänderung, sonst Vertragsbeginn; `activeRentSince`).
 - Details der Mietobjekte (Issues/To-dos, Vertrag) bleiben im Häuser-Tab (Uli-Vorgabe 22.11.2026). Seit 06.12.2026 zeigt die Übersicht kompakt Status und Einnahmen je Objekt (`Dashboard/LongTermRentalOverview.tsx`, Uli-Auftrag) — gleiche Datenquelle `usePropertyStatus`.
 
-Anlegen/Bearbeiten: `CreateHouseDialog.tsx`, `EditHouseDialog.tsx`
+Anlegen/Bearbeiten: `CreateHouseDialog.tsx`, `EditHouseDialog.tsx` (Reiter: Grunddaten, Mietvertrag bzw. KI-Einstellungen, **Kosten** (nur Festvermietung, `HouseCostsTab.tsx`, SQL 92/93), Nebenkosten, Inventar)
 (enthält die Sub-Tabs für ein Haus, u. a.):
 - `PricingConfigTab.tsx`, `AdditionalFeesTab.tsx`
 - Tab „Nebenkosten" hängt an der **gespeicherten** Vermietungsart:

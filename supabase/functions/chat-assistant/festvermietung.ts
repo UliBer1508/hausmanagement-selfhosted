@@ -329,7 +329,7 @@ export async function executeGetPropertyExpenses(sb: SB, params: any) {
     const ids = houses.map((h) => h.id);
     const [ex, pay] = await Promise.all([
       sb.from('property_expenses')
-        .select('house_id, booking_date, amount, art, counterparty, purpose, darlehen_zins, darlehen_tilgung, darlehen_restschuld, utility_cost_categories:nk_category_id(name)')
+        .select('house_id, booking_date, amount, art, tenant_name, counterparty, purpose, darlehen_zins, darlehen_tilgung, darlehen_restschuld, utility_cost_categories:nk_category_id(name)')
         .in('house_id', ids)
         .gte('booking_date', `${year}-01-01`).lte('booking_date', `${year}-12-31`)
         .order('booking_date'),
@@ -366,7 +366,7 @@ export async function executeGetPropertyExpenses(sb: SB, params: any) {
         aufwand_ohne_tilgung: Math.round((gesamt - tilgung) * 100) / 100,
         ergebnis: Math.round((einnahmen - (gesamt - tilgung)) * 100) / 100,
         buchungen: params?.details ? rows.map((r: any) => ({
-          datum: r.booking_date, betrag: r.amount, art: r.art, an: r.counterparty, zweck: r.purpose,
+          datum: r.booking_date, betrag: r.amount, art: r.art, mieter: r.tenant_name, an: r.counterparty, zweck: r.purpose,
           nk_kostenart: r.utility_cost_categories?.name ?? null,
         })) : undefined,
       };

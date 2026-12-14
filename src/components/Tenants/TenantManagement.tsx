@@ -9,7 +9,6 @@ import TenantContracts from "./TenantContracts";
 import TenantPayments from "./TenantPayments";
 import TenantAnalytics from "./TenantAnalytics";
 import UtilityCostsPanel from "./UtilityCostsPanel";
-import PropertyExpenses from "./PropertyExpenses";
 import RentalInquiries from "./RentalInquiries";
 import { useRentalInquiries, useRentalOffers } from "@/hooks/useRentalInquiries";
 import { useHouses } from "@/hooks/useHouses";
@@ -82,7 +81,7 @@ const TenantManagement = () => {
 
       <Card className="p-3 sm:p-6">
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-          <TabsList className="flex flex-wrap h-auto gap-1 w-full justify-center sm:grid sm:grid-cols-7">
+          <TabsList className="flex flex-wrap h-auto gap-1 w-full justify-center sm:grid sm:grid-cols-6">
             <TabsTrigger value="overview">Übersicht</TabsTrigger>
             <TabsTrigger value="contracts">Verträge</TabsTrigger>
             <TabsTrigger value="payments">
@@ -93,7 +92,6 @@ const TenantManagement = () => {
               <span className="hidden sm:inline">NK-Abrechnung</span>
               <span className="sm:hidden">NK-Abr.</span>
             </TabsTrigger>
-            <TabsTrigger value="ausgaben">Ausgaben</TabsTrigger>
             <TabsTrigger value="analytics">Analyse</TabsTrigger>
             <TabsTrigger value="interessenten">
               Interessenten{offeneInteressenten > 0 ? ` (${offeneInteressenten})` : ""}
@@ -116,9 +114,6 @@ const TenantManagement = () => {
             <UtilityCostsPanel />
           </TabsContent>
 
-          <TabsContent value="ausgaben" className="space-y-6">
-            <PropertyExpenses />
-          </TabsContent>
 
           <TabsContent value="analytics" className="space-y-6">
             <TenantAnalytics />

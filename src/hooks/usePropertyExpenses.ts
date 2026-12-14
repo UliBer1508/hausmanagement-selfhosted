@@ -22,6 +22,8 @@ export interface PropertyExpense {
   id: string;
   house_id: string;
   booking_date: string;
+  /** Mieter zum Buchungsdatum, beim Anlegen festgeschrieben (SQL 93) */
+  tenant_name?: string | null;
   amount: number;
   art: ExpenseArt;
   counterparty: string | null;
@@ -44,7 +46,7 @@ export function usePropertyExpenses(houseId: string | 'all', year: number) {
     queryFn: async () => {
       let q = supabase
         .from('property_expenses' as any)
-        .select('id, house_id, booking_date, amount, art, counterparty, purpose, reference, category, nk_category_id, darlehen_zins, darlehen_tilgung, darlehen_restschuld, document_id, notes, houses:house_id (name), utility_cost_categories:nk_category_id (name)')
+        .select('id, house_id, booking_date, amount, art, counterparty, purpose, reference, category, nk_category_id, darlehen_zins, darlehen_tilgung, darlehen_restschuld, tenant_name, document_id, notes, houses:house_id (name), utility_cost_categories:nk_category_id (name)')
         .gte('booking_date', `${year}-01-01`)
         .lte('booking_date', `${year}-12-31`)
         .order('booking_date', { ascending: false });

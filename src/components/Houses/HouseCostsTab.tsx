@@ -9,33 +9,31 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { useToast } from '@/hooks/use-toast';
-import { useHouses } from '@/hooks/useHouses';
 import {
   usePropertyExpenses, useDeletePropertyExpense, summiereAusgaben,
   EXPENSE_ART_LABEL, type ExpenseArt, type PropertyExpense,
 } from '@/hooks/usePropertyExpenses';
-import KontoauszugImport from './KontoauszugImport';
 
 /**
- * Tab „Mieter" → „Ausgaben" (SQL 92, 14.12.2026): Objektausgaben je Haus und
- * Jahr — Instandhaltung, Sanierung, Darlehen (Zins/Tilgung/Restschuld),
- * umlagefähige Nebenkosten und Erstattungen. Kommen aus übernommenen
- * Kontoauszügen; gelöscht wird hier, angelegt über „Kontoauszug importieren".
+ * Haus bearbeiten → Reiter „Kosten" (SQL 92/93, 14.12.2026): Kosten dieses Hauses
+ * je Jahr — Instandhaltung, Sanierung, Darlehen (Zins/Tilgung/Restschuld),
+ * umlagefähige Nebenkosten und Erstattungen — mit dem Mieter zum Buchungsdatum.
+ *
+ * Hier wird NICHTS hochgeladen (Uli-Regel 14.12.2026): Kontoauszüge laufen
+ * ausschließlich über die Dokumentenverwaltung (Ablegen → Prüfansicht →
+ * Übernehmen). Gelöscht werden kann hier.
  */
 const eur = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
 const REIHENFOLGE: ExpenseArt[] = ['instandhaltung', 'sanierung', 'nebenkosten', 'darlehen', 'sonstiges', 'erstattung'];
 
-export default function PropertyExpenses() {
+export default function HouseCostsTab({ houseId }: { houseId: string }) {
   const { toast } = useToast();
-  const { data: houses = [] } = useHouses();
   const jahr = new Date().getFullYear();
   const [year, setYear] = useState(jahr);
-  const [houseId, setHouseId] = useState<string>('all');
   const [loeschen, setLoeschen] = useState<PropertyExpense | null>(null);
   const { data: rows = [], isLoading } = usePropertyExpenses(houseId, year);
   const entfernen = useDeletePropertyExpense();
 
-  const objekte = houses.filter((h) => h.rental_type === 'long_term');
   const s = useMemo(() => summiereAusgaben(rows), [rows]);
   const nachArt = useMemo(() => REIHENFOLGE
     .map((art) => ({ art, zeilen: rows.filter((r) => r.art === art) }))
@@ -50,14 +48,7 @@ export default function PropertyExpenses() {
             {[jahr - 2, jahr - 1, jahr, jahr + 1].map((j) => <SelectItem key={j} value={String(j)}>{j}</SelectItem>)}
           </SelectContent>
         </Select>
-        <Select value={houseId} onValueChange={setHouseId}>
-          <SelectTrigger className="w-64"><SelectValue placeholder="Objekt" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Alle Objekte</SelectItem>
-            {objekte.map((h) => <SelectItem key={h.id} value={h.id}>{h.name}</SelectItem>)}
-          </SelectContent>
-        </Select>
-        <KontoauszugImport houseId={houseId === 'all' ? undefined : houseId} />
+        <span className="text-xs text-muted-foreground">Kosten entstehen aus Kontoauszügen, die du unter 📄 Dokumente ablegst und übernimmst.</span>
       </div>
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -86,8 +77,8 @@ export default function PropertyExpenses() {
         <p className="text-sm text-muted-foreground">Lade …</p>
       ) : rows.length === 0 ? (
         <Card className="p-6 text-sm text-muted-foreground">
-          Für {year} sind noch keine Objektausgaben erfasst. Sie entstehen, wenn du einen Kontoauszug
-          importierst und übernimmst („Kontoauszug importieren" oben oder unter Zahlungen).
+          Für {year} sind für dieses Haus noch keine Kosten erfasst. Lege den Kontoauszug unter
+          📄 Dokumente ab (Typ „Kontoauszug“, Haus zuordnen) und übernimm die Buchungen in der Prüfansicht.
         </Card>
       ) : nachArt.map((g) => (
         <section key={g.art} className="space-y-2">
@@ -100,7 +91,7 @@ export default function PropertyExpenses() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Datum</TableHead>
-                  {houseId === 'all' && <TableHead>Objekt</TableHead>}
+                  <TableHead>Mieter</TableHead>
                   <TableHead>Empfänger / Zweck</TableHead>
                   {g.art === 'darlehen' && <TableHead className="text-right">Zins</TableHead>}
                   {g.art === 'darlehen' && <TableHead className="text-right">Tilgung</TableHead>}
@@ -113,7 +104,7 @@ export default function PropertyExpenses() {
                 {g.zeilen.map((r) => (
                   <TableRow key={r.id}>
                     <TableCell>{format(new Date(r.booking_date), 'dd.MM.yyyy', { locale: de })}</TableCell>
-                    {houseId === 'all' && <TableCell>{r.houses?.name}</TableCell>}
+                    <TableCell className="whitespace-nowrap">{r.tenant_name ?? '—'}</TableCell>
                     <TableCell className="max-w-md">
                       <div className="truncate">{r.counterparty ?? '—'}</div>
                       <div className="truncate text-xs text-muted-foreground" title={r.purpose ?? ''}>{r.purpose}</div>
