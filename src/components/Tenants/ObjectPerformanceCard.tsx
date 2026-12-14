@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { ArrowRight, Euro, CheckCircle, Calendar } from "lucide-react";
 import { House, TenantPayment } from "@/types";
 import MonthlyPaymentTimeline from "./MonthlyPaymentTimeline";
+import { usePropertyExpenses, summiereAusgaben } from "@/hooks/usePropertyExpenses";
 import { format, isBefore } from "date-fns";
 import { de } from "date-fns/locale";
 
@@ -22,6 +23,9 @@ const ObjectPerformanceCard = ({
   onNavigateToPayments 
 }: Props) => {
   const tenantInfo = house.tenant_info;
+  // Objektausgaben des Jahres (SQL 92) — Ergebnis = Einnahmen − Aufwand (Tilgung ist kein Aufwand)
+  const { data: ausgabenRows = [] } = usePropertyExpenses(house.id, selectedYear);
+  const ausgaben = summiereAusgaben(ausgabenRows);
   
   // Metriken berechnen
   const paidPayments = payments.filter(p => p.status === 'paid');
@@ -106,6 +110,23 @@ const ObjectPerformanceCard = ({
             </span>
           </span>
         </div>
+
+        {ausgabenRows.length > 0 && (
+          <>
+            <div className="flex justify-between items-center">
+              <span className="text-xs sm:text-sm text-muted-foreground">Ausgaben {selectedYear} (ohne Tilgung)</span>
+              <span className="font-medium text-sm sm:text-base text-red-700">
+                −{ausgaben.aufwand.toLocaleString('de-DE', { maximumFractionDigits: 0 })} €
+              </span>
+            </div>
+            <div className="flex justify-between items-center">
+              <span className="text-xs sm:text-sm text-muted-foreground">Ergebnis {selectedYear}</span>
+              <span className={`font-semibold text-sm sm:text-base ${yearRevenue - ausgaben.aufwand >= 0 ? 'text-green-700' : 'text-red-700'}`}>
+                {(yearRevenue - ausgaben.aufwand).toLocaleString('de-DE', { maximumFractionDigits: 0 })} €
+              </span>
+            </div>
+          </>
+        )}
 
         <div className="flex justify-between items-center">
           <span className="text-xs sm:text-sm text-muted-foreground flex items-center gap-1 sm:gap-2">

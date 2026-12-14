@@ -14,7 +14,9 @@ import * as XLSX from 'xlsx';
  *   Name:      Empfänger, Auftraggeber, Zahlungspflichtiger, Begünstigter, Name, Gegenkonto
  *   Zweck:     Verwendungszweck, Buchungstext, Zweck
  *   Beleg:     Beleg, Referenz
- *   Kategorie: Kategorie, Klasse — enthält bei Finanzprogrammen oft das Objekt
+ *   Kategorie: Kategorie (sonst Klasse) — z. B. „Haus Berlin:Miete"
+ *   Klasse:    Klasse — Lexware FinanzManager: das Objekt, z. B. „Haus Berlin"
+ *              (SQL 92: der Abgleich erkennt daran das Haus)
  */
 export interface KontoauszugZeile {
   line_no: number;
@@ -24,6 +26,7 @@ export interface KontoauszugZeile {
   purpose: string | null;
   reference: string | null;
   category: string | null;
+  klasse: string | null;
 }
 
 export const KONTOAUSZUG_ENDUNGEN = /\.(xlsx|xls|csv)$/i;
@@ -34,7 +37,8 @@ const SPALTEN: Record<keyof Omit<KontoauszugZeile, 'line_no'>, RegExp> = {
   counterparty: /empf[aä]nger|auftraggeber|zahlungspflichtig|beg[uü]nstigt|^name|gegenkonto/,
   purpose: /verwendungszweck|buchungstext|zweck/,
   reference: /beleg|referenz/,
-  category: /kategorie|klasse/,
+  category: /kategorie/,
+  klasse: /klasse/,
 };
 
 const text = (v: unknown) => (v == null ? '' : String(v).trim());
@@ -156,7 +160,9 @@ export function leseKontoauszug(daten: ArrayBuffer): KontoauszugZeile[] {
         counterparty: text(zelle('counterparty')) || null,
         purpose: text(zelle('purpose')) || null,
         reference: text(zelle('reference')) || null,
-        category: text(zelle('category')) || null,
+        // Ohne eigene Kategorie-Spalte trägt die Klasse die Zuordnung (wie bis SQL 86)
+        category: text(zelle('category')) || text(zelle('klasse')) || null,
+        klasse: text(zelle('klasse')) || null,
       });
     });
     if (ergebnis.length > 0) return ergebnis;

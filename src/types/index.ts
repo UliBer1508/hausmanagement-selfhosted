@@ -215,6 +215,8 @@ export interface TenantPayment {
   settled_by_allocation?: boolean;
   // Nur Monatsmiete: Tage zwischen Fälligkeit und Zahlungseingang (DB-berechnet, 0 = pünktlich)
   days_late?: number | null;
+  // SQL 92: Soll laut Vertrag, wenn der Eingang laut Bank abweicht (amount = Eingang, zählt als Miete)
+  expected_amount?: number | null;
   payment_method?: 'bank_transfer' | 'cash' | 'direct_debit';
   reference_number?: string;
   notes?: string;

@@ -10,6 +10,7 @@
 //   legal_cases(+_entries)      Rechtliches (Räumungsklage, Behörde …)
 //   utility_statements/_costs   Nebenkosten
 //   rental_inquiries/_offers/_contracts  "Wohnen auf Zeit" (Interessenten → Vertrag)
+//   property_expenses           Objektausgaben aus Kontoauszügen (SQL 92)
 //
 // Datenschutz: Aus Mietverträgen gehen Ausweisnummer, Geburtsdatum,
 // Staatsangehörigkeit und Anschrift NICHT an das Sprachmodell. Max braucht
@@ -319,6 +320,68 @@ export async function executeSearchRentalInquiries(sb: SB, params: any) {
 }
 
 // ---------------------------------------------------------------------------
+// get_property_expenses – Objektausgaben und Ergebnis je Objekt/Jahr (SQL 92)
+// ---------------------------------------------------------------------------
+export async function executeGetPropertyExpenses(sb: SB, params: any) {
+  try {
+    const year = Number(params?.year) || new Date().getFullYear();
+    const houses = await loadHouses(sb, params?.house_name, false);
+    const ids = houses.map((h) => h.id);
+    const [ex, pay] = await Promise.all([
+      sb.from('property_expenses')
+        .select('house_id, booking_date, amount, art, counterparty, purpose, darlehen_zins, darlehen_tilgung, darlehen_restschuld, utility_cost_categories:nk_category_id(name)')
+        .in('house_id', ids)
+        .gte('booking_date', `${year}-01-01`).lte('booking_date', `${year}-12-31`)
+        .order('booking_date'),
+      sb.from('tenant_payments')
+        .select('house_id, amount, allocated_amount, payment_type, status')
+        .in('house_id', ids).eq('status', 'paid')
+        .gte('payment_date', `${year}-01-01`).lte('payment_date', `${year}-12-31`),
+    ]);
+    if (ex.error) throw ex.error;
+    if (pay.error) throw pay.error;
+    const result = houses.map((h) => {
+      const rows = (ex.data || []).filter((r: any) => r.house_id === h.id);
+      // Eingang ohne Doppelzählung: Monatsmiete nur der nicht über Sonderzahlungen gedeckte Teil
+      const einnahmen = (pay.data || []).filter((p: any) => p.house_id === h.id)
+        .reduce((s: number, p: any) => s + (p.payment_type === 'special' ? Number(p.amount) : Number(p.amount) - Number(p.allocated_amount || 0)), 0);
+      const proArt: Record<string, number> = {};
+      let zins = 0; let tilgung = 0; let rest: number | null = null;
+      rows.forEach((r: any) => {
+        proArt[r.art] = (proArt[r.art] || 0) - Number(r.amount);
+        if (r.art === 'darlehen') {
+          zins += Number(r.darlehen_zins || 0); tilgung += Number(r.darlehen_tilgung || 0);
+          if (r.darlehen_restschuld != null) rest = Number(r.darlehen_restschuld);
+        }
+      });
+      const gesamt = Object.values(proArt).reduce((a, b) => a + b, 0);
+      return {
+        objekt: h.name,
+        art: rentalTypeLabel(h.rental_type),
+        jahr: year,
+        mieteinnahmen: Math.round(einnahmen * 100) / 100,
+        ausgaben_nach_art: proArt,
+        ausgaben_gesamt: Math.round(gesamt * 100) / 100,
+        darlehen: { zins, tilgung, restschuld_zuletzt: rest },
+        aufwand_ohne_tilgung: Math.round((gesamt - tilgung) * 100) / 100,
+        ergebnis: Math.round((einnahmen - (gesamt - tilgung)) * 100) / 100,
+        buchungen: params?.details ? rows.map((r: any) => ({
+          datum: r.booking_date, betrag: r.amount, art: r.art, an: r.counterparty, zweck: r.purpose,
+          nk_kostenart: r.utility_cost_categories?.name ?? null,
+        })) : undefined,
+      };
+    }).filter((x) => x.ausgaben_gesamt !== 0 || x.mieteinnahmen !== 0);
+    return {
+      success: true,
+      hinweis: 'Ausgaben als positive Zahl; Erstattungen mindern sie. Ergebnis = Mieteinnahmen (Festvermietung) − Aufwand ohne Tilgung. Ferienbuchungen sind hier nicht enthalten (dafür get_revenue_stats). Quelle: übernommene Kontoauszüge.',
+      data: result,
+    };
+  } catch (e: any) {
+    return { success: false, error: e?.message || String(e) };
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Tool-Definitionen (OpenAI-Format wie in index.ts)
 // ---------------------------------------------------------------------------
 export const FESTVERMIETUNG_TOOLS = [
@@ -403,6 +466,22 @@ export const FESTVERMIETUNG_TOOLS = [
       },
     },
   },
+  {
+    type: 'function',
+    function: {
+      name: 'get_property_expenses',
+      description:
+        "Objektausgaben und Ergebnis je Objekt und Jahr: Instandhaltung, Sanierung, umlagefähige Nebenkosten, Darlehen (Zins, Tilgung, Restschuld), Erstattungen, dazu Mieteinnahmen und Ergebnis (Einnahmen − Aufwand ohne Tilgung). Für 'Was hat Berlin 2026 gekostet?', 'Wie hoch ist die Restschuld?', 'Was bleibt nach Ausgaben übrig?'. Reine Leseoperation.",
+      parameters: {
+        type: 'object',
+        properties: {
+          house_name: { type: 'string', description: 'Teil des Objektnamens; leer = alle' },
+          year: { type: 'number', description: 'Jahr (Standard: aktuelles Jahr)' },
+          details: { type: 'boolean', description: 'Einzelbuchungen mitliefern' },
+        },
+      },
+    },
+  },
 ];
 
 export const FESTVERMIETUNG_TOOL_NAMES = new Set(FESTVERMIETUNG_TOOLS.map((t) => t.function.name));
@@ -414,6 +493,7 @@ export async function executeFestvermietungTool(sb: SB, name: string, args: any)
     case 'get_legal_cases': return await executeGetLegalCases(sb, args);
     case 'get_utility_statements': return await executeGetUtilityStatements(sb, args);
     case 'search_rental_inquiries': return await executeSearchRentalInquiries(sb, args);
+    case 'get_property_expenses': return await executeGetPropertyExpenses(sb, args);
     default: return { success: false, error: `Unbekanntes Festvermietungs-Werkzeug: ${name}` };
   }
 }

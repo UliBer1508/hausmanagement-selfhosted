@@ -17,6 +17,7 @@ import { de } from "date-fns/locale";
 import CreatePaymentDialog from "./CreatePaymentDialog";
 import EditPaymentDialog from "./EditPaymentDialog";
 import AllocatePaymentDialog from "./AllocatePaymentDialog";
+import KontoauszugImport from "./KontoauszugImport";
 import { TenantPayment } from "@/types";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -315,6 +316,7 @@ const TenantPayments = () => {
           <Plus className="h-4 w-4 mr-1" />
           Zahlung erfassen
         </Button>
+        <KontoauszugImport houseId={selectedHouseId === "all" ? undefined : selectedHouseId} />
       </div>
 
       {activeLegalCases.length > 0 && (
@@ -374,6 +376,12 @@ const TenantPayments = () => {
                 </TableCell>
                 <TableCell>
                   <div>{payment.amount.toLocaleString('de-DE')} €</div>
+                  {payment.expected_amount != null && Math.abs(payment.expected_amount - payment.amount) >= 0.01 && (
+                    <div className="text-xs text-amber-700" title="Eingang laut Bank weicht vom Soll ab — zählt als Miete, Grund noch zu klären">
+                      Soll {payment.expected_amount.toLocaleString('de-DE')} € · {payment.amount > payment.expected_amount ? '+' : ''}
+                      {(payment.amount - payment.expected_amount).toLocaleString('de-DE')} € zu klären
+                    </div>
+                  )}
                   {isPartiallyAllocated(payment) && (
                     <div className="text-xs text-orange-700">offen {openAmount(payment).toLocaleString('de-DE')} €</div>
                   )}
