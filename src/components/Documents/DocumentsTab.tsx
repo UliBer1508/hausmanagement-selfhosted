@@ -1117,6 +1117,8 @@ export interface AblagePreset {
   entityId?: string;
   verfahrenId?: string;
   verfahrenLabel?: string;
+  /** Nach erfolgreichem Ablegen (Datei vom PC oder aus OneDrive verknüpft) — z. B. Kontoauszug sofort prüfen (SQL 92). */
+  onAbgelegt?: (documentId: string) => void;
 }
 
 export function AblageDialog({ types, onClose, preset }: {
@@ -2366,16 +2368,18 @@ export function AblageDialog({ types, onClose, preset }: {
           if (alleHochladen) {
             toast({ title: 'Alle abgelegt', description: `${abgelegt + 1} Dateien liegen in ${folder!.path || 'OneDrive'}.` });
           }
+          preset?.onAbgelegt?.(documentId);
           onClose();
         },
         onError: (e: any) => { setErr(e.message); setAlleHochladen(false); },
       });
     } else {
       linkExisting.mutate({ itemId: existing!.id, ...links }, {
-        onSuccess: async () => {
+        onSuccess: async (documentId: string) => {
           toast({ title: 'Verknüpft', description: `„${existing!.name}" ist verknüpft.` });
           const bHinweis = await buchungNachtragen();
           if (bHinweis) toast({ title: 'Verknüpft — bitte lesen', description: bHinweis, variant: 'destructive' });
+          preset?.onAbgelegt?.(documentId);
           onClose();
         },
         onError: (e: any) => setErr(e.message),

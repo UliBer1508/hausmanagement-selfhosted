@@ -49,7 +49,7 @@ src/main.tsx
 | 404 | `src/pages/NotFound.tsx` |
 | AI-Assistent (Max) | `src/components/Chat/ChatAssistant.tsx` |
 | **Max — Gehirn (Backend)** | `supabase/functions/chat-assistant/index.ts` (≈4.500 Z.) |
-| Max — Festvermietung (nur Lesen) | `supabase/functions/chat-assistant/festvermietung.ts` — Werkzeuge `get_long_term_rentals`, `search_tenant_payments`, `get_legal_cases`, `get_utility_statements`, `search_rental_inquiries` (14.12.2026). Ausweis-/Geburtsdaten aus Mietverträgen gehen bewusst nicht ans Modell. `search_bookings`, `search_houses`, `get_revenue_stats` filtern seitdem nicht mehr auf Ferienhäuser. |
+| Max — Festvermietung (nur Lesen) | `supabase/functions/chat-assistant/festvermietung.ts` — Werkzeuge `get_long_term_rentals`, `search_tenant_payments`, `get_legal_cases`, `get_utility_statements`, `search_rental_inquiries` (14.12.2026), `get_property_expenses` (Ausgaben/Ergebnis je Objekt, SQL 92). Ausweis-/Geburtsdaten aus Mietverträgen gehen bewusst nicht ans Modell. `search_bookings`, `search_houses`, `get_revenue_stats` filtern seitdem nicht mehr auf Ferienhäuser. |
 | **Gemini-Anbindung (alle KI-Aufrufe)** | `supabase/functions/_shared/gemini.ts` — einziger Aufrufpfad (`generateContent`); Abrechnung/Fehlercodes: `docs/Gemini-Anbindung.md` |
 | Max — Aktionen-Fenster | `src/components/Chat/MaxActionsPanel.tsx` |
 | Max — Abläufe-Fenster | `src/components/Chat/MaxAblaeufePanel.tsx` |
@@ -268,6 +268,26 @@ bezahlter Monat). Offene Beträge mit `openAmount(p)`. Genutzt von `TenantPaymen
 | Hooks | `src/hooks/useKontoauszug.ts` |
 | Anzeige | `Documents/KontoauszugPanel.tsx` im Status-Fenster (`StatusDialog` in `DocumentsTab.tsx`); beim Ablegen vom PC liest `AblageDialog` die Datei sofort ein |
 | Status in der Liste | `lib/documentStatus.ts` (`konto`), gezählt in `useDocuments.ts` → `kontoauszugZaehlen` |
+
+### Kontoauszug-Import + Objektausgaben (NEU 14.12.2026, SQL 92)
+
+Erweitert den Abgleich oben zum **Import mit Prüfansicht**. Hochladen bleibt **immer manuell**
+(kein automatischer Ordner-Import — bewusste Entscheidung von Uli). Die Bankdaten sind führend.
+
+| Was | Wo |
+|---|---|
+| Hochladen aus dem Mieter-Modul | **`Tenants/KontoauszugImport.tsx`** — öffnet den bestehenden `AblageDialog` (aus `DocumentsTab.tsx`) mit `preset` (Haus + Dokumenttyp mit Prüfung `kontoauszug`); `AblagePreset.onAbgelegt(documentId)` öffnet danach die Prüfansicht. Eingebaut in `TenantPayments.tsx` und `PropertyExpenses.tsx`. **Kein zweiter Upload-Weg** |
+| Prüfansicht | **`Documents/KontoauszugPanel.tsx`** (gleiche Komponente wie im Status-Fenster der Dokumente): Gruppen Miete / Nebenkosten / Objekt / Darlehen / Ferien / Ohne Zuordnung, Häkchen je Vorschlag, Ziel/Art/Kostenart änderbar, „Übernehmen (N)“, Regelliste |
+| Spalte „Klasse“ (FinanzManager-Export) | `lib/kontoauszug.ts` → Feld `klasse`; daraus erkennt `match_bank_statement` das Haus |
+| Zuordnungsregeln (Text in Kategorie/Zweck → Ziel) | Tabelle `bank_category_rules` (22 Startregeln `is_system`, eigene Regeln über „als Regel merken“) |
+| Miete mit abweichendem Betrag | Status `betrag_abweichend` → Aktion `betrag_uebernehmen`: `tenant_payments.amount` = Bankbetrag, Soll in **`tenant_payments.expected_amount`**, Notiz „zu klären“. Anzeige in `TenantPayments.tsx` („Soll … · +… zu klären“) |
+| Objektausgaben (Instandhaltung, Sanierung, Darlehen mit Zins/Tilgung/Restschuld, Nebenkosten, Erstattung) | Tabelle **`property_expenses`** (Eindeutigkeitsschutz gegen Doppelimport), Hook **`hooks/usePropertyExpenses.ts`** (`summiereAusgaben`), Tab **„Ausgaben“** = `Tenants/PropertyExpenses.tsx`; Zeile Ausgaben/Ergebnis in `ObjectPerformanceCard.tsx` |
+| Nebenkosten-Summen | DB-Funktion `utility_costs_from_expenses(house, year, cat)` — schreibt `utility_costs` nur, wenn leer oder selbst angelegt (Notiz „Summe aus Kontoauszügen (SQL 92)“); Handeingaben bleiben unberührt |
+| Übernehmen | DB-Funktionen `apply_bank_line(line_id, action, rematch)` (neu: `betrag_uebernehmen`, `als_ausgabe`) und `apply_bank_statement(document_id, line_ids[])`; Vorschlag je Zeile = berechnetes Feld `vorschlag` |
+| Max | Werkzeug `get_property_expenses` in `chat-assistant/festvermietung.ts` |
+
+> Die neuen Tabellen/Funktionen stehen noch nicht in `integrations/supabase/types.ts`; Zugriffe
+> daher wie im übrigen Kontoauszug-Code mit `as any`. Nach dem nächsten Typen-Generieren entfernen.
 
 ### ⚠️ „Nebenkosten" bedeutet ZWEI verschiedene Dinge (NEU 01.11.2026)
 
@@ -516,6 +536,7 @@ und ein Neu-Generieren derzeit fremde Abweichungen bei `bookings` mitbringt.
 | contracts | `TenantContracts.tsx` (+ `RentHistoryDialog`) |
 | payments | `TenantPayments.tsx` (+ `CreatePaymentDialog`, `EditPaymentDialog`, `MonthlyPaymentTimeline`) |
 | utilities | Nebenkosten: `UtilityCostsPanel` → `UtilityCostSettings`, `UtilityCostEntry`, `UtilityStatementGenerator` (+ `ExcelUtilityImport`) |
+| ausgaben | `PropertyExpenses.tsx` (+ `KontoauszugImport`) — Objektausgaben aus Kontoauszügen (SQL 92) |
 | analytics | `TenantAnalytics.tsx` (+ `OverallPerformance`, `ObjectPerformanceCard`) |
 | interessenten | `RentalInquiries.tsx` (+ `RentalOfferDialog` → `RentalApplicationPanel`, `RentalContractDialog`, `RentalTenantTakeoverDialog`; `RentalCalculationDialog`, `RentalContractDataDialog`) — Mietanfragen „Wohnen auf Zeit“ von der Website (18.11.2026); seit 29.11.2026 auch Vormerkungen (Filter „Warteliste“, SQL 77); seit 30.11.2026 Filter je Haus (`initialHouseId` aus `location.state.rentalHouseId`), Haus als Badge, Vertragsstand je Angebot (`useRentalContractsByOffer`) und „Mietvertrag öffnen“ direkt auf der Karte, leere E-Mail/Telefon = „folgt mit der Unterschrift“ (angenommen) bzw. „fehlt“; seit 30.11.2026 (SQL 84) **Testvorgänge** (`is_test`, „Angimi“) immer oben, gelb mit Badge TEST, unabhängig vom Filter, Knopf „Test zurücksetzen“ (`useResetTestContract` → RPC `reset_test_rental_contract`) |
 
