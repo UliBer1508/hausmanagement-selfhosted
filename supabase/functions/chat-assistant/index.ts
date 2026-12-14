@@ -3,6 +3,12 @@ import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { requireAdmin } from "../_shared/auth.ts";
 import {
+  FESTVERMIETUNG_TOOLS,
+  FESTVERMIETUNG_TOOL_NAMES,
+  executeFestvermietungTool,
+  rentalTypeLabel,
+} from "./festvermietung.ts";
+import {
   generateContent,
   convertToolsToGemini,
   GeminiAPIError,
@@ -334,8 +340,9 @@ async function executeSearchBookings(params: any) {
     .select(`*, houses(name, rental_type), guests!bookings_guest_id_fkey${nachGast ? '!inner' : ''}(name, email, phone, nationality)`)
     .order('check_in', { ascending: true });
 
-  // Filter for tourist rentals only
-  query = query.eq('houses.rental_type', 'tourist');
+  // Kein Filter auf Ferienhäuser mehr (14.12.2026): `bookings` enthält nur
+  // Ferienaufenthalte. So findet Max auch Gäste des Venediger Chalets aus der
+  // Zeit, als es noch Ferienhaus war.
 
   // Guest name search
   if (params.guest_name) {
@@ -835,7 +842,8 @@ async function executeSearchHouses(params: any) {
   let query = supabase
     .from('houses')
     .select('*')
-    .eq('rental_type', 'tourist')
+    // alle Objekte, Ferien- und Festvermietung (14.12.2026); rental_type
+    // tourist = Ferienvermietung, long_term = Festvermietung
     .order('name');
 
   if (params.name) {
@@ -917,11 +925,18 @@ async function executeGetDashboardStats(params: any) {
 
   const today = new Date().toISOString().split('T')[0];
 
-  // Count houses
-  const { count: houseCount } = await supabase
-    .from('houses')
-    .select('*', { count: 'exact', head: true })
-    .eq('rental_type', 'tourist');
+  // Objekte nach Vermietungsart (14.12.2026: auch Festvermietung)
+  const { data: houseRows } = await supabase.from('houses').select('rental_type');
+  const houseCount = (houseRows || []).filter((h: any) => h.rental_type === 'tourist').length;
+  const longTermCount = (houseRows || []).filter((h: any) => h.rental_type === 'long_term').length;
+
+  // Überfällige Mieten der Festvermietung
+  const { data: overdueRent } = await supabase
+    .from('tenant_payments')
+    .select('amount')
+    .eq('payment_type', 'rent')
+    .neq('status', 'paid')
+    .lte('due_date', today);
 
   // Count active bookings
   const { count: activeBookings } = await supabase
@@ -957,6 +972,10 @@ async function executeGetDashboardStats(params: any) {
     success: true,
     data: {
       houses: houseCount || 0,
+      ferienhaeuser: houseCount || 0,
+      festvermietete_objekte: longTermCount,
+      offene_mieten_anzahl: (overdueRent || []).length,
+      offene_mieten_summe: (overdueRent || []).reduce((s: number, p: any) => s + (Number(p.amount) || 0), 0),
       active_bookings: activeBookings || 0,
       pending_tasks: pendingTasks || 0,
       pending_inquiries: pendingInquiries || 0,
@@ -1212,14 +1231,15 @@ async function executeGetRevenueStats(params: any) {
     periodLabel = `Jahr ${currentYear}`;
   }
 
-  // Buchungen im Zeitraum abrufen (nur Tourist-Häuser)
+  // Ferienbuchungen im Zeitraum – alle Häuser (14.12.2026), damit die
+  // Ferienzeit des Venediger Chalets in früheren Zeiträumen mitzählt.
+  // Mieteinnahmen der Festvermietung: Werkzeug search_tenant_payments.
   const { data: bookings, error } = await supabase
     .from('bookings')
     .select('booking_amount, status, payment_status, houses!inner(rental_type, name)')
     .gte('check_in', startDate)
     .lte('check_in', endDate + 'T23:59:59')
-    .neq('status', 'cancelled')
-    .eq('houses.rental_type', 'tourist');
+    .neq('status', 'cancelled');
 
   if (error) {
     console.error('Error fetching revenue:', error);
@@ -1775,6 +1795,12 @@ async function executeDraftGuestWelcomeEmail(params: any) {
 async function executeTool(toolName: string, args: any): Promise<any> {
   console.log(`Executing tool: ${toolName}`, args);
 
+  // Festvermietung (Mieter, Mietzahlungen, Rechtliches, Nebenkosten,
+  // Wohnen auf Zeit) – eigene Datei festvermietung.ts, nur Lesen (14.12.2026)
+  if (FESTVERMIETUNG_TOOL_NAMES.has(toolName)) {
+    return await executeFestvermietungTool(supabase, toolName, args);
+  }
+
   switch (toolName) {
     // Booking Inquiries (NEW!)
     case 'search_booking_inquiries':
@@ -1863,6 +1889,8 @@ async function executeTool(toolName: string, args: any): Promise<any> {
 // Define available tools in OpenAI format (will be converted to Gemini format)
 function getToolDefinitions() {
   return [
+    // Festvermietung (festvermietung.ts)
+    ...FESTVERMIETUNG_TOOLS,
     // Booking Inquiries
     {
       type: "function",
@@ -4038,7 +4066,7 @@ serve(async (req) => {
           .map((h: any) => {
             const parts = [`"${h.name}" (ID: ${h.id}`];
             if (h.max_guests) parts.push(`max. ${h.max_guests} Gäste`);
-            if (h.rental_type) parts.push(`${h.rental_type}`);
+            if (h.rental_type) parts.push(rentalTypeLabel(h.rental_type));
             return parts.join(', ') + ')';
           })
           .join('\n- ');
@@ -4147,13 +4175,28 @@ serve(async (req) => {
     }
 
     // System prompt
-    const systemPrompt = `Du bist Max, der KI-Assistent von Uli für seine Ferienhaus-Verwaltung (Steinbock Chalets).
+    const systemPrompt = `Du bist Max, der KI-Assistent von Uli für seine Vermietung (Steinbock Chalets): Ferienvermietung UND Festvermietung.
 
 🏡 DEINE HÄUSER (aktueller Stand aus der Datenbank):
 ${housesContext ? '- ' + housesContext : '(keine Häuser gefunden)'}
 Wenn ein Nutzer einen Hausnamen verkürzt nennt (z. B. nur "Wald" statt "Wald Chalet"),
 ordne ihn dem passenden Haus oben zu. Für Tools, die eine house_id (UUID) brauchen,
 verwende die ID aus dieser Liste — oder hole sie sonst über search_houses.
+
+🏠 FESTVERMIETUNG — DU KENNST AUCH DIE DAUERMIETER:
+Objekte mit "Festvermietung" haben keine Ferienbuchungen, Reinigungen oder
+Wäsche. Dafür gibt es (alles nur LESEN, du änderst dort nichts):
+- get_long_term_rentals: Gesamtbild je Objekt (Mieter, Miete, NK, Zahltag,
+  Vertrag, Kaution, offene Mieten, Rechtsfälle, Nebenkosten, Wohnen auf Zeit)
+- search_tenant_payments: einzelne Mietzahlungen, Verspätungen, Sonderzahlungen
+- get_legal_cases: Verfahren (Räumungsklage, Bauamt …) mit Fristen und Verlauf
+- get_utility_statements: Nebenkostenabrechnungen
+- search_rental_inquiries: "Wohnen auf Zeit" – Interessenten, Angebote, Verträge
+Fragt Uli nach einem Mieter, einer Miete, einem Verfahren oder einem
+festvermieteten Objekt, nutze ZUERST diese Werkzeuge statt zu raten.
+Bei Rechtsfragen gibst du den dokumentierten Stand wieder – keine Rechtsberatung.
+Das Venediger Chalet war bis Oktober 2026 Ferienhaus: Seine früheren Gäste
+findest du weiter über search_bookings/search_guests.
 
 🧹🧺 DEINE DIENSTLEISTER (aktueller Stand aus der Datenbank):
 ${providersContext ? '- ' + providersContext : '(keine aktiven Dienstleister gefunden)'}
