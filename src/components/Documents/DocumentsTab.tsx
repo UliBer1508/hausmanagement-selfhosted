@@ -193,6 +193,17 @@ export default function DocumentsTab() {
     [docs, statusDocId],
   );
 
+  // Kontoauszug abgelegt (SQL 92, 14.12.2026): Prüfansicht sofort öffnen, statt erst
+  // über den Status-Chip. Gewartet wird, bis die neu geladene Liste das Dokument enthält.
+  const [geradeAbgelegt, setGeradeAbgelegt] = useState<string | null>(null);
+  useEffect(() => {
+    if (!geradeAbgelegt) return;
+    const d = docs.find((x) => x.id === geradeAbgelegt);
+    if (!d) return;
+    if (d.document_types?.pruefung === 'kontoauszug') setStatusDocId(d.id);
+    setGeradeAbgelegt(null);
+  }, [docs, geradeAbgelegt]);
+
   /** Status je Dokument — Logik in lib/documentStatus.ts. */
   const statusVon = useMemo(() => {
     const heute = heuteIso();
@@ -502,7 +513,8 @@ export default function DocumentsTab() {
       )}
 
       {dialog === 'upload' && (
-        <AblageDialog types={types.filter((t) => t.is_active)} onClose={() => setDialog(null)} />
+        <AblageDialog types={types.filter((t) => t.is_active)} onClose={() => setDialog(null)}
+          preset={{ onAbgelegt: setGeradeAbgelegt }} />
       )}
       {dialog === 'settings' && <DocumentSettings onClose={() => setDialog(null)} />}
       {noteDoc && <NotizDialog d={noteDoc} onClose={() => setNoteDocId(null)} />}

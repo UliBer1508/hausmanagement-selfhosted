@@ -17,7 +17,6 @@ import { de } from "date-fns/locale";
 import CreatePaymentDialog from "./CreatePaymentDialog";
 import EditPaymentDialog from "./EditPaymentDialog";
 import AllocatePaymentDialog from "./AllocatePaymentDialog";
-import KontoauszugImport from "./KontoauszugImport";
 import { TenantPayment } from "@/types";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -316,7 +315,6 @@ const TenantPayments = () => {
           <Plus className="h-4 w-4 mr-1" />
           Zahlung erfassen
         </Button>
-        <KontoauszugImport houseId={selectedHouseId === "all" ? undefined : selectedHouseId} />
       </div>
 
       {activeLegalCases.length > 0 && (

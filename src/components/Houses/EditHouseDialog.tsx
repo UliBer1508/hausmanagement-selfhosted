@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import HouseCostsTab from './HouseCostsTab';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -327,6 +328,9 @@ const EditHouseDialog = ({ house, open, onOpenChange }: EditHouseDialogProps) =>
               <TabsTrigger value="ai-settings" className="flex-1">KI-Einstellungen</TabsTrigger>
             )}
             
+            {formData.rental_type === 'long_term' && (
+              <TabsTrigger value="kosten" className="flex-1">Kosten</TabsTrigger>
+            )}
             <TabsTrigger value="fees" className="flex-1">Nebenkosten</TabsTrigger>
             <TabsTrigger value="inventory" className="flex-1">Inventar</TabsTrigger>
           </TabsList>
@@ -916,6 +920,13 @@ const EditHouseDialog = ({ house, open, onOpenChange }: EditHouseDialogProps) =>
             )}
           </TabsContent>
           
+          {/* Kosten (SQL 92/93, 14.12.2026): immer an Haus + Mieter gebunden; Belege nur über Dokumente */}
+          {formData.rental_type === 'long_term' && (
+            <TabsContent value="kosten" className="space-y-4">
+              <HouseCostsTab houseId={house.id} />
+            </TabsContent>
+          )}
+
           <TabsContent value="inventory">
             <HouseInventory house={house} />
           </TabsContent>
