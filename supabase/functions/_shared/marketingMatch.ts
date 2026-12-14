@@ -9,40 +9,57 @@
 export type LoyaltyLevel = 'new' | 'returning' | 'gold' | 'platinum';
 const LEVELS: LoyaltyLevel[] = ['new', 'returning', 'gold', 'platinum'];
 
-interface Threshold { min_stays: number; min_revenue: number }
-export interface LoyaltySettings { returning: Threshold; gold: Threshold; platinum: Threshold; vip: Threshold }
+// Stand 14.12.2026: Stufen nach Aufenthalten ODER Nächten, VIP = guests.is_vip
+// (von Hand), Umsatz bestimmt keine Stufe mehr. Siehe guestLoyalty.ts.
+interface Threshold { min_stays: number; min_nights: number }
+export interface LoyaltySettings {
+  version: 2;
+  returning: Threshold;
+  gold: Threshold;
+  platinum: Threshold;
+  dormant_months: number;
+}
 
 export const DEFAULT_LOYALTY: LoyaltySettings = {
-  returning: { min_stays: 2, min_revenue: 0 },
-  gold: { min_stays: 2, min_revenue: 1500 },
-  platinum: { min_stays: 2, min_revenue: 3000 },
-  vip: { min_stays: 2, min_revenue: 2000 },
+  version: 2,
+  returning: { min_stays: 2, min_nights: 0 },
+  gold: { min_stays: 3, min_nights: 21 },
+  platinum: { min_stays: 5, min_nights: 35 },
+  dormant_months: 24,
 };
 
 const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : d);
 
 // deno-lint-ignore no-explicit-any
 export function withLoyaltyDefaults(raw: any): LoyaltySettings {
-  const pick = (k: keyof LoyaltySettings): Threshold => ({
+  if (!raw || raw.version !== 2) return DEFAULT_LOYALTY;
+  const pick = (k: 'returning' | 'gold' | 'platinum'): Threshold => ({
     min_stays: num(raw?.[k]?.min_stays, DEFAULT_LOYALTY[k].min_stays),
-    min_revenue: num(raw?.[k]?.min_revenue, DEFAULT_LOYALTY[k].min_revenue),
+    min_nights: num(raw?.[k]?.min_nights, DEFAULT_LOYALTY[k].min_nights),
   });
-  return { returning: pick('returning'), gold: pick('gold'), platinum: pick('platinum'), vip: pick('vip') };
+  return {
+    version: 2,
+    returning: pick('returning'),
+    gold: pick('gold'),
+    platinum: pick('platinum'),
+    dormant_months: num(raw?.dormant_months, DEFAULT_LOYALTY.dormant_months),
+  };
 }
 
-export interface GuestLoyalty { stays: number; revenue: number; level: LoyaltyLevel; vip: boolean }
+export interface GuestLoyalty { stays: number; nights: number; level: LoyaltyLevel; vip: boolean }
 
-const reaches = (s: number, r: number, t: Threshold) => s >= t.min_stays && r >= t.min_revenue;
+const reaches = (stays: number, nights: number, t: Threshold) =>
+  (t.min_stays > 0 && stays >= t.min_stays) || (t.min_nights > 0 && nights >= t.min_nights);
 const isReturning = (s: number, cfg: LoyaltySettings) => s >= Math.max(2, cfg.returning.min_stays);
 
-export function guestLoyalty(stays: number, revenue: number, cfg: LoyaltySettings): GuestLoyalty {
+export function guestLoyalty(stays: number, nights: number, vip: boolean, cfg: LoyaltySettings): GuestLoyalty {
   let level: LoyaltyLevel = 'new';
-  if (stays > 0 && isReturning(stays, cfg)) {
-    if (reaches(stays, revenue, cfg.platinum)) level = 'platinum';
-    else if (reaches(stays, revenue, cfg.gold)) level = 'gold';
-    else if (reaches(stays, revenue, cfg.returning)) level = 'returning';
+  if (isReturning(stays, cfg)) {
+    if (reaches(stays, nights, cfg.platinum)) level = 'platinum';
+    else if (reaches(stays, nights, cfg.gold)) level = 'gold';
+    else level = 'returning';
   }
-  return { stays, revenue, level, vip: stays > 0 && reaches(stays, revenue, cfg.vip) };
+  return { stays, nights, level, vip };
 }
 
 export interface TargetCriteria {

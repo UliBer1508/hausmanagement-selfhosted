@@ -440,10 +440,18 @@ der Karte „Freie Zeiträume"; zwei getrennte Quellen: manuelle Wettbewerberpre
 aus `weekly_pricing` und AirROI-Regionaldaten aus `market_data_cache`,
 **read-only**, löst keinen Sync aus).
 
-**Treuestufen & VIP (NEU 13.12.2026):** Stufen Neu / Stammgast / Gold / Platinum
-plus eigene Markierung VIP. Logik und Startwerte: `src/lib/guestLoyalty.ts`
-(einzige Quelle). Grenzwerte (min. Aufenthalte + min. Umsatz je Stufe) in
-`system_settings.guest_loyalty_settings`, Karte `Settings/GuestLoyaltySettingsCard.tsx`,
+**Treuestufen & VIP (NEU 13.12.2026, umgestellt 14.12.2026, SQL 91):** Stufen
+Neu / Stammgast / Gold / Platinum, dazu „ruhend“ und VIP. Logik und Startwerte:
+`src/lib/guestLoyalty.ts` (einzige Quelle). **Seit 14.12.2026 zählen Aufenthalte
+ODER Nächte, nicht der Umsatz** (angelehnt an Marriott/Hilton; bei ~2.100 € je
+Buchung machte eine Umsatzgrenze jeden Wiederkehrer zum VIP). Start: Stammgast ab
+2 Aufenthalten, Gold ab 3 Aufenthalten oder 21 Nächten, Platinum ab 5 oder 35
+(Gold/Platinum nur für Stammgäste). **Ruhend** = letzte Anreise länger als
+`dormant_months` (24) her, Stufe bleibt (`isDormantGuest`). **VIP** = Häkchen
+`guests.is_vip`, gesetzt in `GuestEditDialog`, nicht mehr berechnet.
+Grenzwerte in `system_settings.guest_loyalty_settings` (Format `version: 2`; ältere
+Einträge ignoriert `withLoyaltyDefaults` und nimmt Startwerte), Karte
+`Settings/GuestLoyaltySettingsCard.tsx`,
 Hook `useGuestLoyaltySettings()` in `useSystemSettings.ts`. Gezählt werden alle
 nicht stornierten Ferienbuchungen eines Gastes (auch künftige), Schlüssel
 **nur `guest_id`**. Genutzt von `useGuests` (Abzeichen in `GuestList`),
@@ -458,19 +466,20 @@ Regel ändert, prüft genau diese Liste:
 | `Guests/GuestSegments.tsx` | Segmente, Stufenverteilung | `useGuestSegments` |
 | `Guests/GuestCommunication.tsx` | Kacheln + Zielgruppe „E-Mail versenden“ | `matchesGuestSegment` |
 | `Guests/GuestPersonalization.tsx` | Zielgruppe KI-Mail | `matchesGuestSegment`, `describeGuestSegment` |
-| `Guests/GuestList.tsx` / `GuestOverview.tsx` | Abzeichen, Filter „Stammgäste“ | `useGuests` (`loyalty_level`, `is_vip`, `category`) |
+| `Guests/GuestList.tsx` / `GuestOverview.tsx` | Abzeichen (Stufe, VIP, ruhend), Nächte, Filter „Stammgäste“ | `useGuests` (`loyalty_level`, `is_vip`, `is_dormant`, `total_nights`, `category`) |
+| `Guests/GuestEditDialog.tsx` | VIP-Häkchen setzen | schreibt `guests.is_vip` |
 | `Guests/GuestStats.tsx` | Wiederkehr-Rate | `useGuestStatsWithYear` → `isReturningGuest` |
-| `Guests/RebookingCampaign.tsx` | VIP-Abzeichen, Stufe für KI | `isVipGuest`, `computeLoyaltyLevel` |
+| `Guests/RebookingCampaign.tsx` | VIP-Abzeichen, Stufe für KI | `is_vip` aus `useRebookingScore`, `computeLoyaltyLevel` |
 | `Guests/GuestManagement.tsx` | CSV-Export (Status, Treuestufe, VIP) | `isReturningGuest` u. a. |
 | `Bookings/BookingCard.tsx`, `Bookings/BookingOverviewFixed.tsx` | Abzeichen „Stammgast“ | `getGuestCategory(…, minStays)` |
 | Marketing-Aktionen, Kontakt-Banner | Zielgruppe | `lib/marketingCriteria.ts` |
 | Edge Function `generate-personalized-email` | Text zur Stufe im Prompt | bekommt `loyalty_level` vom Frontend |
 
 Begriffe: **Stammgast** = wiederkehrend (ab „min. Aufenthalte“ der Stufe
-Stammgast, mind. 2) – umfasst auch Gold, Platinum und VIP. **Treuestufe** =
+Stammgast, mind. 2) – umfasst auch Gold und Platinum. **Treuestufe** =
 genau eine von Neu/Stammgast/Gold/Platinum; die Stufen bauen aufeinander auf
 (Gold/Platinum nur für Stammgäste, `computeLoyaltyLevel`).
-**VIP** = eigene Regel (Aufenthalte + Umsatz).
+**VIP** = Häkchen am Gast (`guests.is_vip`), unabhängig von der Stufe.
 
 **Marketing-Aktionen (umgebaut 13.12.2026, SQL 90):** Eine Aktion hat drei Teile.
 1. **Für wen** – `target_criteria.target_mode`: `group` (Häuser `house_ids`, ab

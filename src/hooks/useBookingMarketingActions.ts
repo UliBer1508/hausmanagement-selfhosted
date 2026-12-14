@@ -55,14 +55,14 @@ export const useBookingMarketingActions = (bookings: BookingForMatching[]) => {
   const { data: rawLoyalty } = useGuestLoyaltySettings();
   const loyaltySettings = withLoyaltyDefaults(rawLoyalty);
 
-  // Alle Buchungen dieser Gäste (für Aufenthalte/Umsatz -> Treuestufe, VIP)
+  // Alle Buchungen dieser Gäste (Aufenthalte/Nächte -> Treuestufe; VIP-Häkchen)
   const { data: guestBookings } = useQuery({
     queryKey: ['marketing-guest-history', guestIds],
     enabled: guestIds.length > 0,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('bookings')
-        .select('guest_id, status, booking_amount, houses!bookings_house_id_fkey!inner(rental_type)')
+        .select('guest_id, status, booking_amount, check_in, check_out, guests!bookings_guest_id_fkey(is_vip), houses!bookings_house_id_fkey!inner(rental_type)')
         .in('guest_id', guestIds)
         .eq('houses.rental_type', 'tourist')
         .neq('status', 'cancelled');

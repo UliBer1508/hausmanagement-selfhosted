@@ -2951,6 +2951,7 @@ export type Database = {
           email: string | null
           id: string
           is_flagged: boolean | null
+          is_vip: boolean
           name: string
           nationality: string | null
           notes: string | null
@@ -2967,6 +2968,7 @@ export type Database = {
           email?: string | null
           id?: string
           is_flagged?: boolean | null
+          is_vip?: boolean
           name: string
           nationality?: string | null
           notes?: string | null
@@ -2983,6 +2985,7 @@ export type Database = {
           email?: string | null
           id?: string
           is_flagged?: boolean | null
+          is_vip?: boolean
           name?: string
           nationality?: string | null
           notes?: string | null

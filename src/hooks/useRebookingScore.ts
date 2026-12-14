@@ -11,6 +11,8 @@ export interface GuestRebookingData {
   nationality: string | null;
   stay_count: number;
   total_revenue: number;
+  total_nights: number;
+  is_vip: boolean;
   last_stay: string | null;
   months_since_last_stay: number;
   avg_stay_nights: number;
@@ -92,7 +94,7 @@ export function useRebookingGuests() {
         .from('bookings')
         .select(`
           guest_id,
-          guests!bookings_guest_id_fkey(name, email, phone, nationality),
+          guests!bookings_guest_id_fkey(name, email, phone, nationality, is_vip),
           booking_amount,
           check_in,
           check_out,
@@ -125,6 +127,7 @@ export function useRebookingGuests() {
             guest_email: booking.guests?.email ?? null,
             guest_phone: booking.guests?.phone ?? null,
             nationality: booking.guests?.nationality ?? null,
+            is_vip: booking.guests?.is_vip === true,
             stay_count: 0,
             total_revenue: 0,
             total_nights: 0,

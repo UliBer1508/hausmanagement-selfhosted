@@ -295,7 +295,7 @@ async function loadActionData(draft: ActionTargetDraft, loyaltySettings: GuestLo
       id, guest_id, house_id,
       check_in, check_out, number_of_guests, number_of_children,
       status, booking_amount, external_rating, normalized_rating, platform,
-      guests!bookings_guest_id_fkey(id, name, email, nationality, is_flagged),
+      guests!bookings_guest_id_fkey(id, name, email, nationality, is_flagged, is_vip),
       houses!bookings_house_id_fkey!inner(id, name, rental_type)
     `)
     .eq('houses.rental_type', 'tourist')

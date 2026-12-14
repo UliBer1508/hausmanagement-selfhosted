@@ -5,8 +5,9 @@ import { todayISO } from '@/lib/dateHelpers';
 import { useGuestLoyaltySettings } from '@/hooks/useSystemSettings';
 import {
   computeLoyaltyLevel,
+  isDormantGuest,
   isReturningGuest,
-  isVipGuest,
+  nightsOf,
   withLoyaltyDefaults,
   type LoyaltyLevel,
 } from '@/lib/guestLoyalty';
@@ -73,7 +74,13 @@ export const useGuests = (filters: GuestFilters = {}) => {
           .filter(b => b.status !== 'cancelled')
           .reduce((sum, b) => sum + (b.booking_amount || 0), 0);
 
-        const stayCount = guestBookings.filter(b => b.status !== 'cancelled').length;
+        const activeBookings = guestBookings.filter(b => b.status !== 'cancelled');
+        const stayCount = activeBookings.length;
+        const totalNights = activeBookings.reduce((sum, b) => sum + nightsOf(b.check_in, b.check_out), 0);
+        // guestBookings ist absteigend nach Anreise sortiert
+        const lastCheckIn = activeBookings[0]?.check_in ?? null;
+        // is_vip: Häkchen am Gast (SQL 91, 14.12.2026)
+        const isVip = guest.is_vip === true;
 
         return {
           // Guest data
@@ -101,9 +108,11 @@ export const useGuests = (filters: GuestFilters = {}) => {
             : null,
           stay_count: stayCount,
           category: isReturningGuest(stayCount, loyalty) ? 'returning' : 'new',
-          // Treuestufe + VIP aus den Einstellungen (src/lib/guestLoyalty.ts)
-          loyalty_level: computeLoyaltyLevel(stayCount, totalRevenue, loyalty),
-          is_vip: isVipGuest(stayCount, totalRevenue, loyalty),
+          total_nights: totalNights,
+          // Treuestufe aus den Einstellungen (src/lib/guestLoyalty.ts), VIP von Hand
+          loyalty_level: computeLoyaltyLevel({ stays: stayCount, nights: totalNights }, loyalty),
+          is_vip: isVip,
+          is_dormant: isDormantGuest(lastCheckIn, loyalty),
           
           // Legacy compatibility
           guest_name: guest.name,
@@ -289,7 +298,9 @@ export interface GuestSegmentData {
   average_stay_duration: number;
   preferred_seasons: string[];
   loyalty_level: LoyaltyLevel;
+  total_nights: number;
   is_vip?: boolean;
+  is_dormant: boolean;
 }
 
 export interface GuestSegments {
@@ -320,6 +331,7 @@ export interface GuestSegments {
     percentage: number 
   };
   allGuests: GuestSegmentData[];
+  dormantCount: number;
   levelCounts: Record<LoyaltyLevel, number>;
 }
 
@@ -373,6 +385,10 @@ export const useGuestSegments = () => {
           average_stay_duration: 0,
           preferred_seasons: [],
           loyalty_level: 'new',
+          total_nights: 0,
+          // is_vip: Häkchen am Gast (SQL 91, 14.12.2026)
+          is_vip: guest.is_vip === true,
+          is_dormant: false,
         });
       });
 
@@ -426,12 +442,13 @@ export const useGuestSegments = () => {
           else seasonsSet.add('autumn');
         });
 
+        guest.total_nights = totalNights;
         guest.average_stay_duration = guest.stay_count > 0 ? Math.round(totalNights / guest.stay_count) : 0;
         guest.preferred_seasons = Array.from(seasonsSet);
 
-        // Treuestufe + VIP aus den Einstellungen (src/lib/guestLoyalty.ts)
-        guest.loyalty_level = computeLoyaltyLevel(guest.stay_count, guest.total_revenue, loyalty);
-        guest.is_vip = isVipGuest(guest.stay_count, guest.total_revenue, loyalty);
+        // Treuestufe aus den Einstellungen (src/lib/guestLoyalty.ts); VIP ist das Häkchen am Gast
+        guest.loyalty_level = computeLoyaltyLevel({ stays: guest.stay_count, nights: totalNights }, loyalty);
+        guest.is_dormant = isDormantGuest(guest.last_booking, loyalty);
       });
 
       // Filter to only guests with bookings (remove guests with 0 stay_count)
@@ -440,7 +457,7 @@ export const useGuestSegments = () => {
       // Segment-Kriterien kommen aus den Einstellungen "Treuestufen & VIP"
       const returningThreshold = Math.max(2, loyalty.returning.min_stays);
 
-      // VIP: eigene Regel (Aufenthalte + Umsatz), siehe guestLoyalty.ts
+      // VIP: von Hand markierte Gäste (guests.is_vip)
       const vipGuests = allGuests.filter(g => g.is_vip);
       
       // Stammgäste: ALLE Gäste mit 2+ Buchungen (unabhängig vom Umsatz)
@@ -490,6 +507,7 @@ export const useGuestSegments = () => {
           percentage: allGuests.length > 0 ? Math.round((recentGuests.length / allGuests.length) * 100) : 0
         },
         allGuests,
+        dormantCount: allGuests.filter(g => g.is_dormant).length,
         levelCounts: allGuests.reduce((acc, g) => {
           acc[g.loyalty_level] = (acc[g.loyalty_level] || 0) + 1;
           return acc;
