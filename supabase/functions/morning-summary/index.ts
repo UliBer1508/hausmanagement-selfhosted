@@ -233,7 +233,7 @@ serve(async (req) => {
     const marketingActions = (marketingActionsData || []) as MarketingAction[];
 
     // Treuestufe/VIP der Gäste (Aufenthalte + Nächte aller nicht stornierten
-    // Ferienbuchungen; VIP = Häkchen am Gast) – nötig für Aktionen
+    // Ferienbuchungen in allen Häusern; VIP = Häkchen am Gast) – nötig für Aktionen
     // "ab Stammgast", "nur VIP" usw. Regel: _shared/marketingMatch.ts (14.12.2026).
     const loyaltyByGuest = new Map<string, GuestLoyalty>();
     const contactGuestIds = [...new Set(guestContactReminders.map((b) => b.guest_id).filter(Boolean))];
@@ -244,7 +244,7 @@ serve(async (req) => {
           .from('bookings')
           .select('guest_id, check_in, check_out, guests!bookings_guest_id_fkey(is_vip), houses!bookings_house_id_fkey!inner(rental_type)')
           .in('guest_id', contactGuestIds)
-          .eq('houses.rental_type', 'tourist')
+          // alle Häuser: Gästehistorie inkl. Venediger Chalet (14.12.2026)
           .neq('status', 'cancelled'),
       ]);
       const cfg = withLoyaltyDefaults(loyaltyRow?.value);
