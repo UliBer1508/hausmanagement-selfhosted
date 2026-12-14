@@ -49,6 +49,7 @@ src/main.tsx
 | 404 | `src/pages/NotFound.tsx` |
 | AI-Assistent (Max) | `src/components/Chat/ChatAssistant.tsx` |
 | **Max — Gehirn (Backend)** | `supabase/functions/chat-assistant/index.ts` (≈4.500 Z.) |
+| Max — Festvermietung (nur Lesen) | `supabase/functions/chat-assistant/festvermietung.ts` — Werkzeuge `get_long_term_rentals`, `search_tenant_payments`, `get_legal_cases`, `get_utility_statements`, `search_rental_inquiries` (14.12.2026). Ausweis-/Geburtsdaten aus Mietverträgen gehen bewusst nicht ans Modell. `search_bookings`, `search_houses`, `get_revenue_stats` filtern seitdem nicht mehr auf Ferienhäuser. |
 | **Gemini-Anbindung (alle KI-Aufrufe)** | `supabase/functions/_shared/gemini.ts` — einziger Aufrufpfad (`generateContent`); Abrechnung/Fehlercodes: `docs/Gemini-Anbindung.md` |
 | Max — Aktionen-Fenster | `src/components/Chat/MaxActionsPanel.tsx` |
 | Max — Abläufe-Fenster | `src/components/Chat/MaxAblaeufePanel.tsx` |
