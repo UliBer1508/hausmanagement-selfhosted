@@ -16,6 +16,7 @@ import { COUNTRIES } from '@/lib/countries';
 import { stripSalutation } from '@/lib/nameNormalization';
 import { GuestSuggestions } from './GuestSuggestions';
 import BookingChargesPanel from './BookingChargesPanel';
+import BookingBankPayout from './BookingBankPayout';
 import useBelegungspruefung, { type BelegungsTreffer } from '@/hooks/useBelegungspruefung';
 
 import { Button } from '@/components/ui/button';
@@ -2101,6 +2102,9 @@ const CreateBookingForm = ({ mode = 'create', initialData, onSuccess, onCancel, 
               </FormItem>
             )}
           />
+
+          {/* SQL 95: was die Bank zu dieser Buchung sagt (bezahlt am, Auszahlung, Abweichung) */}
+          {mode === 'edit' && initialData?.id && <BookingBankPayout bookingId={initialData.id} />}
 
           {/* Status */}
           <FormField

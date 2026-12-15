@@ -14,8 +14,9 @@ export type MatchStatus =
   | 'neu' | 'erfasst' | 'datum_abweichend' | 'betrag_abweichend' | 'offen_im_system' | 'fehlt' | 'ausgabe' | 'ignoriert';
 
 /** Wohin eine Kontobuchung gehört (SQL 92). */
-export type BankZiel = 'miete' | 'nebenkosten' | 'objektausgabe' | 'darlehen' | 'erstattung' | 'ignorieren';
-export type BankZielArt = 'instandhaltung' | 'sanierung' | 'sonstiges';
+export type BankZiel = 'miete' | 'buchung' | 'nebenkosten' | 'objektausgabe' | 'darlehen' | 'erstattung' | 'ignorieren';
+/** SQL 95: + hausgeld (WEG-Abschläge), betrieb (Wäsche, Reinigung, Material) */
+export type BankZielArt = 'instandhaltung' | 'sanierung' | 'hausgeld' | 'betrieb' | 'sonstiges';
 
 export interface BankStatementLine {
   id: string;
@@ -50,7 +51,7 @@ export interface BankStatementLine {
 
 export type BankLineAction =
   | 'datum_uebernehmen' | 'betrag_uebernehmen' | 'als_bezahlt' | 'als_miete' | 'als_sonderzahlung'
-  | 'als_ausgabe' | 'ignorieren' | 'wieder_pruefen';
+  | 'als_ausgabe' | 'buchung_uebernehmen' | 'ignorieren' | 'wieder_pruefen';
 
 const invalidate = (qc: ReturnType<typeof useQueryClient>) => {
   qc.invalidateQueries({ queryKey: ['bank-statement-lines'] });
@@ -60,6 +61,12 @@ const invalidate = (qc: ReturnType<typeof useQueryClient>) => {
   qc.invalidateQueries({ queryKey: ['property-status'] });
   qc.invalidateQueries({ queryKey: ['property-expenses'] });
   qc.invalidateQueries({ queryKey: ['utility-costs'] });
+  // SQL 95: „Auszahlung an Buchung übernehmen" schreibt bookings.paid_at/payout_bank_amount
+  qc.invalidateQueries({ queryKey: ['bookings'] });
+  qc.invalidateQueries({ queryKey: ['bookings-overview'] });
+  qc.invalidateQueries({ queryKey: ['connected-bookings'] });
+  qc.invalidateQueries({ queryKey: ['booking-bank-payout'] });
+  qc.invalidateQueries({ queryKey: ['house-booking-income'] });
 };
 
 export function useBankStatementLines(documentId?: string) {

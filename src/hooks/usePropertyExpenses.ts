@@ -3,17 +3,20 @@ import { supabase } from '@/integrations/supabase/client';
 
 /**
  * Objektausgaben (SQL 92, 14.12.2026): Instandhaltung, Sanierung, Darlehen,
- * Nebenkosten und Erstattungen je Haus. Entstehen beim Übernehmen eines
+ * Nebenkosten, Hausgeld, Betrieb (SQL 95) und Erstattungen je Haus. Entstehen beim Übernehmen eines
  * Kontoauszugs (apply_bank_line 'als_ausgabe'). Beträge wie auf der Bank:
  * Ausgabe negativ, Erstattung positiv.
  */
-export type ExpenseArt = 'instandhaltung' | 'sanierung' | 'darlehen' | 'nebenkosten' | 'erstattung' | 'sonstiges';
+export type ExpenseArt =
+  | 'instandhaltung' | 'sanierung' | 'darlehen' | 'nebenkosten' | 'hausgeld' | 'betrieb' | 'erstattung' | 'sonstiges';
 
 export const EXPENSE_ART_LABEL: Record<ExpenseArt, string> = {
   instandhaltung: 'Instandhaltung',
   sanierung: 'Sanierung',
   darlehen: 'Darlehen',
   nebenkosten: 'Nebenkosten (umlagefähig)',
+  hausgeld: 'Hausgeld (WEG)',
+  betrieb: 'Betrieb (Wäsche, Reinigung, Material)',
   erstattung: 'Erstattung',
   sonstiges: 'Sonstiges',
 };
@@ -34,6 +37,8 @@ export interface PropertyExpense {
   darlehen_zins: number | null;
   darlehen_tilgung: number | null;
   darlehen_restschuld: number | null;
+  /** SQL 95: Anteil Rücklage laut WEG-Jahresabrechnung */
+  davon_ruecklage: number | null;
   document_id: string | null;
   notes: string | null;
   houses: { name: string } | null;
@@ -46,7 +51,7 @@ export function usePropertyExpenses(houseId: string | 'all', year: number) {
     queryFn: async () => {
       let q = supabase
         .from('property_expenses' as any)
-        .select('id, house_id, booking_date, amount, art, counterparty, purpose, reference, category, nk_category_id, darlehen_zins, darlehen_tilgung, darlehen_restschuld, tenant_name, document_id, notes, houses:house_id (name), utility_cost_categories:nk_category_id (name)')
+        .select('id, house_id, booking_date, amount, art, counterparty, purpose, reference, category, nk_category_id, darlehen_zins, darlehen_tilgung, darlehen_restschuld, davon_ruecklage, tenant_name, document_id, notes, houses:house_id (name), utility_cost_categories:nk_category_id (name)')
         .gte('booking_date', `${year}-01-01`)
         .lte('booking_date', `${year}-12-31`)
         .order('booking_date', { ascending: false });
@@ -101,6 +106,44 @@ export function useDeletePropertyExpense() {
       qc.invalidateQueries({ queryKey: ['property-expenses'] });
       qc.invalidateQueries({ queryKey: ['bank-statement-lines'] });
       qc.invalidateQueries({ queryKey: ['utility-costs'] });
+    },
+  });
+}
+
+/** SQL 95: „davon Rücklage" an einer Hausgeld-Zeile (WEG-Jahresabrechnung) setzen. */
+export function useSetRuecklage() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, betrag }: { id: string; betrag: number | null }) => {
+      const { data, error } = await supabase
+        .from('property_expenses' as any).update({ davon_ruecklage: betrag } as any).eq('id', id).select('id');
+      if (error) throw error;
+      if (!data || data.length === 0) throw new Error('Nicht gespeichert (Berechtigung?)');
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['property-expenses'] }),
+  });
+}
+
+/** SQL 95: Einnahmen laut Bank (Ferienvermietung) und die zwei Prüflisten je Objekt/Jahr. */
+export interface HouseBookingIncome {
+  eingang: number;
+  zugeordnet: number;
+  auszug_von: string | null;
+  auszug_bis: string | null;
+  ohne_buchung: { datum: string; betrag: number; von: string | null; zweck: string | null }[];
+  ohne_eingang: {
+    id: string; anreise: string; abreise: string; betrag: number | null;
+    code: string | null; plattform: string | null; gast: string | null;
+  }[];
+}
+
+export function useHouseBookingIncome(houseId: string, year: number) {
+  return useQuery({
+    queryKey: ['house-booking-income', houseId, year],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('house_booking_income' as any, { p_house_id: houseId, p_year: year });
+      if (error) throw error;
+      return data as unknown as HouseBookingIncome;
     },
   });
 }

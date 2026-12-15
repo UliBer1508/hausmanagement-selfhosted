@@ -328,9 +328,8 @@ const EditHouseDialog = ({ house, open, onOpenChange }: EditHouseDialogProps) =>
               <TabsTrigger value="ai-settings" className="flex-1">KI-Einstellungen</TabsTrigger>
             )}
             
-            {formData.rental_type === 'long_term' && (
-              <TabsTrigger value="kosten" className="flex-1">Kosten</TabsTrigger>
-            )}
+            {/* SQL 95: Kosten auch für touristische Häuser (Hausgeld, Betrieb, Einnahmen laut Bank) */}
+            <TabsTrigger value="kosten" className="flex-1">Kosten</TabsTrigger>
             <TabsTrigger value="fees" className="flex-1">Nebenkosten</TabsTrigger>
             <TabsTrigger value="inventory" className="flex-1">Inventar</TabsTrigger>
           </TabsList>
@@ -920,12 +919,11 @@ const EditHouseDialog = ({ house, open, onOpenChange }: EditHouseDialogProps) =>
             )}
           </TabsContent>
           
-          {/* Kosten (SQL 92/93, 14.12.2026): immer an Haus + Mieter gebunden; Belege nur über Dokumente */}
-          {formData.rental_type === 'long_term' && (
-            <TabsContent value="kosten" className="space-y-4">
-              <HouseCostsTab houseId={house.id} />
-            </TabsContent>
-          )}
+          {/* Kosten (SQL 92/93, 14.12.2026; SQL 95: auch touristisch): an Haus (+ Mieter) gebunden; Belege nur über Dokumente.
+              Maßgeblich ist die GESPEICHERTE Vermietungsart. */}
+          <TabsContent value="kosten" className="space-y-4">
+            <HouseCostsTab houseId={house.id} rentalType={house.rental_type} />
+          </TabsContent>
 
           <TabsContent value="inventory">
             <HouseInventory house={house} />

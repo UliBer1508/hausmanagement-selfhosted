@@ -286,11 +286,23 @@ Erweitert den Abgleich oben zum **Import mit Prüfansicht**. Hochladen bleibt **
 | Spalte „Klasse“ (FinanzManager-Export) | `lib/kontoauszug.ts` → Feld `klasse`; daraus erkennt `match_bank_statement` das Haus |
 | Zuordnungsregeln (Text in Kategorie/Zweck → Ziel) | Tabelle `bank_category_rules` (22 Startregeln `is_system`, eigene Regeln über „als Regel merken“) |
 | Miete mit abweichendem Betrag | Status `betrag_abweichend` → Aktion `betrag_uebernehmen`: `tenant_payments.amount` = Bankbetrag, Soll in **`tenant_payments.expected_amount`**, Notiz „zu klären“. Anzeige in `TenantPayments.tsx` („Soll … · +… zu klären“) |
-| Objektausgaben (Instandhaltung, Sanierung, Darlehen mit Zins/Tilgung/Restschuld, Nebenkosten, Erstattung) | Tabelle **`property_expenses`** (Eindeutigkeitsschutz gegen Doppelimport), Hook **`hooks/usePropertyExpenses.ts`** (`summiereAusgaben`), Anzeige **Haus bearbeiten → Reiter „Kosten“** = `Houses/HouseCostsTab.tsx` (nur Festvermietung, Spalte Mieter); Zeile Ausgaben/Ergebnis in `ObjectPerformanceCard.tsx` |
+| Objektausgaben (Instandhaltung, Sanierung, Darlehen mit Zins/Tilgung/Restschuld, Nebenkosten, Erstattung) | Tabelle **`property_expenses`** (Eindeutigkeitsschutz gegen Doppelimport), Hook **`hooks/usePropertyExpenses.ts`** (`summiereAusgaben`), Anzeige **Haus bearbeiten → Reiter „Kosten“** = `Houses/HouseCostsTab.tsx` (seit SQL 95 auch touristisch; Spalte Mieter nur bei Festvermietung); Zeile Ausgaben/Ergebnis in `ObjectPerformanceCard.tsx` |
 | Mieter je Kostenzeile | `property_expenses.tenant_name`, beim Anlegen per Trigger `trg_property_expenses_set_tenant` aus `houses.tenant_info` festgeschrieben, wenn das Datum in die Vertragslaufzeit fällt (SQL 93) — bleibt bei Mieterwechsel erhalten |
 | Nebenkosten-Summen | DB-Funktion `utility_costs_from_expenses(house, year, cat)` — schreibt `utility_costs` nur, wenn leer oder selbst angelegt (Notiz „Summe aus Kontoauszügen (SQL 92)“); Handeingaben bleiben unberührt |
 | Übernehmen | DB-Funktionen `apply_bank_line(line_id, action, rematch)` (neu: `betrag_uebernehmen`, `als_ausgabe`) und `apply_bank_statement(document_id, line_ids[])`; Vorschlag je Zeile = berechnetes Feld `vorschlag` |
 | Max | Werkzeug `get_property_expenses` in `chat-assistant/festvermietung.ts` |
+
+### Hausgeld/Betrieb + Abgleich Ferienbuchungen (NEU 15.12.2026, SQL 95)
+
+| Was | Wo |
+|---|---|
+| Neue Arten Objektausgaben | `property_expenses.art` + `hausgeld` (WEG-Abschläge, Guthaben positiv), `betrieb` (Wäsche, Reinigung, Material); Feld `davon_ruecklage` (WEG-Jahresabrechnung, für den Steuerberater) — Labels in `hooks/usePropertyExpenses.ts`, Eingabe in `HouseCostsTab` |
+| Startregeln | `chaletdorf` → Hausgeld (WEG Chaletdorf = Wald Chalet), `wäsche/waesche pinzgau`, `bettwäsche` → Betrieb, `airbnb`/`booking.com`/`belvilla`/`stripe` → Ziel `buchung` (prio 5, vor `:miete`). Regeln prüfen jetzt „Kategorie \| Empfänger \| Verwendungszweck" |
+| Portal-Schutz | `bank_is_portal(counterparty)`: Portal-Auszahlungen werden nie als Monatsmiete abgeglichen oder nachgetragen (Anlass: Venediger Chalet seit 12/2026 Festvermietung) |
+| Buchungscode | `bank_booking_code(purpose)` (Belvilla „Quitung 1R8SHES9201" → `1R8SHES9`), `bank_norm_code()` (ohne Leerzeichen, groß) gegen `bookings.external_booking_id`; mehrere Raten auf eine Buchung, Summe über `bank_booking_payout(booking_id)`; sonst Betrag ±1 € |
+| Übernehmen | Aktion `buchung_uebernehmen` in `apply_bank_line`: `bookings.paid_at` = Banktag der ersten Rate, `payment_status = paid`, **`bookings.payout_bank_amount`** = Summe laut Bank, fehlender Buchungscode wird nachgetragen. `booking_amount` bleibt |
+| Anzeige an der Buchung | **`Bookings/BookingBankPayout.tsx`** (eigene Abfrage) im Buchungsformular (Bearbeiten), unter „Zahlungsstatus" |
+| Einnahmen laut Bank + Prüflisten | DB-Funktion `house_booking_income(house, year)` → Hook `useHouseBookingIncome`; Anzeige **Haus bearbeiten → „Kosten"** (jetzt auch touristisch; Mieter-Spalte nur bei Festvermietung): Einnahmen laut Bank, Ergebnis, „Buchung ohne Zahlungseingang", „Eingang ohne Buchung" |
 
 > Die neuen Tabellen/Funktionen stehen noch nicht in `integrations/supabase/types.ts`; Zugriffe
 > daher wie im übrigen Kontoauszug-Code mit `as any`. Nach dem nächsten Typen-Generieren entfernen.

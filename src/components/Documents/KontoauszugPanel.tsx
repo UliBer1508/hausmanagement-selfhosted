@@ -40,6 +40,7 @@ const STATUS: Record<MatchStatus, { text: string; cls: string }> = {
 
 const ZIEL_LABEL: Record<BankZiel, string> = {
   miete: 'Miete',
+  buchung: 'Ferienbuchung',
   nebenkosten: 'Nebenkosten',
   objektausgabe: 'Objektausgabe',
   darlehen: 'Darlehen',
@@ -47,7 +48,7 @@ const ZIEL_LABEL: Record<BankZiel, string> = {
   ignorieren: 'Ignorieren',
 };
 const ART_LABEL: Record<BankZielArt, string> = {
-  instandhaltung: 'Instandhaltung', sanierung: 'Sanierung', sonstiges: 'Sonstiges',
+  instandhaltung: 'Instandhaltung', sanierung: 'Sanierung', hausgeld: 'Hausgeld', betrieb: 'Betrieb', sonstiges: 'Sonstiges',
 };
 
 const VORSCHLAG_TEXT = (l: BankStatementLine): string => {
@@ -56,6 +57,7 @@ const VORSCHLAG_TEXT = (l: BankStatementLine): string => {
     case 'datum_uebernehmen': return `Zahldatum → ${datum(l.booking_date)}`;
     case 'als_bezahlt': return `Als bezahlt am ${datum(l.booking_date)} buchen`;
     case 'als_miete': return 'Als Monatsmiete nachtragen';
+    case 'buchung_uebernehmen': return `Auszahlung an der Buchung speichern (bezahlt am ${datum(l.booking_date)})`;
     case 'ignorieren': return 'Ignorieren';
     case 'als_ausgabe':
       if (l.ziel === 'darlehen') return 'Als Darlehensrate ablegen';
@@ -72,11 +74,11 @@ const GRUPPEN: { key: Gruppe; titel: string; hinweis: string }[] = [
   { key: 'nebenkosten', titel: 'Nebenkosten (umlagefähig)', hinweis: 'Tab Mieter → NK-Abrechnung' },
   { key: 'objekt', titel: 'Objektausgaben und Erstattungen', hinweis: 'Tab Mieter → Ausgaben' },
   { key: 'darlehen', titel: 'Darlehen', hinweis: 'Tab Mieter → Ausgaben' },
-  { key: 'ferien', titel: 'Ferienvermietung', hinweis: 'Auszahlungen der Buchungen' },
+  { key: 'ferien', titel: 'Ferienvermietung', hinweis: 'Buchung (bezahlt am, Auszahlung laut Bank) · „fehlt" = Eingang ohne Buchung' },
   { key: 'offen', titel: 'Ohne Zuordnung – bitte Ziel wählen', hinweis: '' },
 ];
 const gruppeVon = (l: BankStatementLine): Gruppe => {
-  if (l.match_kind === 'buchung' || l.match_kind === 'stripe') return 'ferien';
+  if (l.match_kind === 'buchung' || l.match_kind === 'stripe' || l.ziel === 'buchung') return 'ferien';
   if (l.ziel === 'miete' || l.match_kind === 'miete' || l.match_kind === 'sonderzahlung') return 'miete';
   if (l.ziel === 'nebenkosten') return 'nebenkosten';
   if (l.ziel === 'objektausgabe' || l.ziel === 'erstattung') return 'objekt';
@@ -393,9 +395,11 @@ export default function KontoauszugPanel({ documentId, fileName }: { documentId:
           <RegelListe />
 
           <p className="text-xs text-muted-foreground">
-            Abgleich: Mieten über Betrag und Datum (±45 Tage); weicht der Betrag ab (bis 25 %, Fälligkeit ±20
+            Abgleich: Ferienbuchungen zuerst über den Buchungscode im Verwendungszweck (Belvilla-Raten
+            werden zusammengezählt), sonst über den Betrag (±1 €) und die Anreise; Auszahlungen von Portalen
+            gelten nie als Miete. Mieten über Betrag und Datum (±45 Tage); weicht der Betrag ab (bis 25 %, Fälligkeit ±20
             Tage), gilt der Bankbetrag als Miete und das Soll bleibt als „zu klären" an der Zahlung. Belastungen
-            und fehlende Gutschriften bekommen ihr Ziel aus den Regeln (Kategorie und Verwendungszweck);
+            und fehlende Gutschriften bekommen ihr Ziel aus den Regeln (Kategorie, Empfänger und Verwendungszweck);
             Darlehensraten werden in Zins, Tilgung und Restschuld zerlegt. Dieselbe Bankbuchung wird nie
             doppelt abgelegt. Das Objekt kommt aus der Klasse/Kategorie der Zeile, sonst aus der Zuordnung
             des Dokuments.
@@ -449,7 +453,7 @@ function RegelListe() {
             </div>
           ))}
           <p className="pt-1 text-xs text-muted-foreground">
-            Eine Regel greift, wenn ihr Text in „Kategorie | Verwendungszweck" vorkommt. Gemerkte Regeln
+            Eine Regel greift, wenn ihr Text in „Kategorie | Empfänger | Verwendungszweck" vorkommt. Gemerkte Regeln
             (aus deinen Ziel-Änderungen) gehen vor Startregeln.
           </p>
         </div>
