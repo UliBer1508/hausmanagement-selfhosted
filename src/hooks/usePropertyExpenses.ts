@@ -39,6 +39,8 @@ export interface PropertyExpense {
   darlehen_restschuld: number | null;
   /** SQL 95: Anteil Rücklage laut WEG-Jahresabrechnung */
   davon_ruecklage: number | null;
+  /** SQL 96: Monat, für den die Zahlung gilt (1. des Monats), aus dem Verwendungszweck */
+  fuer_monat: string | null;
   document_id: string | null;
   notes: string | null;
   houses: { name: string } | null;
@@ -51,7 +53,7 @@ export function usePropertyExpenses(houseId: string | 'all', year: number) {
     queryFn: async () => {
       let q = supabase
         .from('property_expenses' as any)
-        .select('id, house_id, booking_date, amount, art, counterparty, purpose, reference, category, nk_category_id, darlehen_zins, darlehen_tilgung, darlehen_restschuld, davon_ruecklage, tenant_name, document_id, notes, houses:house_id (name), utility_cost_categories:nk_category_id (name)')
+        .select('id, house_id, booking_date, amount, art, counterparty, purpose, reference, category, nk_category_id, darlehen_zins, darlehen_tilgung, darlehen_restschuld, davon_ruecklage, fuer_monat, tenant_name, document_id, notes, houses:house_id (name), utility_cost_categories:nk_category_id (name)')
         .gte('booking_date', `${year}-01-01`)
         .lte('booking_date', `${year}-12-31`)
         .order('booking_date', { ascending: false });
