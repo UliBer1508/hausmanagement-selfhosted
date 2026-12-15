@@ -32,6 +32,12 @@ import {
 const eur = (n: number) => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
 const REIHENFOLGE: ExpenseArt[] = ['hausgeld', 'betrieb', 'instandhaltung', 'sanierung', 'nebenkosten', 'darlehen', 'sonstiges', 'erstattung'];
 const datum = (iso: string) => format(new Date(iso), 'dd.MM.yyyy', { locale: de });
+/** SQL 96: „für Oktober 2026", wenn der Monat aus dem Verwendungszweck vom Bankmonat abweicht */
+const fuerMonat = (r: PropertyExpense) =>
+  r.fuer_monat && r.fuer_monat.slice(0, 7) !== r.booking_date.slice(0, 7)
+    ? `für ${format(new Date(r.fuer_monat), 'MMMM yyyy', { locale: de })}` : null;
+/** Sortierung: nach dem Monat, für den gezahlt wurde, sonst nach Bankdatum (neueste zuerst) */
+const sortKey = (r: PropertyExpense) => (r.fuer_monat ?? r.booking_date).slice(0, 7) + r.booking_date;
 
 export default function HouseCostsTab({ houseId, rentalType }: { houseId: string; rentalType?: string | null }) {
   const touristisch = rentalType !== 'long_term';
@@ -61,7 +67,7 @@ export default function HouseCostsTab({ houseId, rentalType }: { houseId: string
 
   const s = useMemo(() => summiereAusgaben(rows), [rows]);
   const nachArt = useMemo(() => REIHENFOLGE
-    .map((art) => ({ art, zeilen: rows.filter((r) => r.art === art) }))
+    .map((art) => ({ art, zeilen: rows.filter((r) => r.art === art).sort((a, b) => sortKey(b).localeCompare(sortKey(a))) }))
     .filter((g) => g.zeilen.length > 0), [rows]);
 
   return (
@@ -188,7 +194,10 @@ export default function HouseCostsTab({ houseId, rentalType }: { houseId: string
               <TableBody>
                 {g.zeilen.map((r) => (
                   <TableRow key={r.id}>
-                    <TableCell>{datum(r.booking_date)}</TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      {datum(r.booking_date)}
+                      {fuerMonat(r) && <div className="text-xs text-muted-foreground">{fuerMonat(r)}</div>}
+                    </TableCell>
                     {!touristisch && <TableCell className="whitespace-nowrap">{r.tenant_name ?? '—'}</TableCell>}
                     <TableCell className="max-w-md">
                       <div className="truncate">{r.counterparty ?? '—'}</div>

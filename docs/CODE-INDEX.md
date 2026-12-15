@@ -302,6 +302,7 @@ Erweitert den Abgleich oben zum **Import mit Prüfansicht**. Hochladen bleibt **
 | Buchungscode | `bank_booking_code(purpose)` (Belvilla „Quitung 1R8SHES9201" → `1R8SHES9`), `bank_norm_code()` (ohne Leerzeichen, groß) gegen `bookings.external_booking_id`; mehrere Raten auf eine Buchung, Summe über `bank_booking_payout(booking_id)`; sonst Betrag ±1 € |
 | Übernehmen | Aktion `buchung_uebernehmen` in `apply_bank_line`: `bookings.paid_at` = Banktag der ersten Rate, `payment_status = paid`, **`bookings.payout_bank_amount`** = Summe laut Bank, fehlender Buchungscode wird nachgetragen. `booking_amount` bleibt |
 | Anzeige an der Buchung | **`Bookings/BookingBankPayout.tsx`** (eigene Abfrage) im Buchungsformular (Bearbeiten), unter „Zahlungsstatus" |
+| Monat der Zahlung (SQL 96) | `property_expenses.fuer_monat` aus dem Verwendungszweck („… Oktober 2026"), Anzeige „für Oktober 2026" unter dem Bankdatum in `HouseCostsTab`, Sortierung danach. Doppelimport-Schutz vergleicht auch den Verwendungszweck (mehrere Monate am selben Tag) |
 | Einnahmen laut Bank + Prüflisten | DB-Funktion `house_booking_income(house, year)` → Hook `useHouseBookingIncome`; Anzeige **Haus bearbeiten → „Kosten"** (jetzt auch touristisch; Mieter-Spalte nur bei Festvermietung): Einnahmen laut Bank, Ergebnis, „Buchung ohne Zahlungseingang", „Eingang ohne Buchung" |
 
 > Die neuen Tabellen/Funktionen stehen noch nicht in `integrations/supabase/types.ts`; Zugriffe
