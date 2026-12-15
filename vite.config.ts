@@ -26,6 +26,11 @@ const versionStampPlugin = () => ({
 
 // https://vitejs.dev/config/
 export default defineConfig(() => ({
+  // Zeitpunkt des Builds für die Fußzeile („v2.0.305 · 15.12.2026, 06:48"),
+  // damit Uli sieht, ob er die neueste Version vor sich hat.
+  define: {
+    __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
+  },
   server: {
     host: "::",
     port: 8080,

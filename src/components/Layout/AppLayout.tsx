@@ -7,6 +7,18 @@ import { useToast } from '@/hooks/use-toast';
 import { format } from 'date-fns';
 import pkg from '../../../package.json';
 
+// Build-Zeitpunkt in deutscher Zeit, z. B. „15.12.2026, 06:48" (leer, falls nicht gesetzt)
+const BUILD_ZEIT = (() => {
+  try {
+    if (typeof __BUILD_TIME__ === 'undefined') return '';
+    return new Date(__BUILD_TIME__).toLocaleString('de-DE', {
+      timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+    });
+  } catch {
+    return '';
+  }
+})();
+
 interface AppLayoutProps {
   children: ReactNode;
 }
@@ -47,6 +59,7 @@ const AppLayout = ({ children }: AppLayoutProps) => {
       <footer className="py-4 border-t border-border/50 px-4 flex items-center justify-center">
         <p className="text-xs text-muted-foreground text-center">
           © {new Date().getFullYear()} Steinbock Chalets · v{pkg.version}
+          {BUILD_ZEIT && <span title="Zeitpunkt, zu dem diese Version gebaut wurde"> · {BUILD_ZEIT} Uhr</span>}
         </p>
       </footer>
 
