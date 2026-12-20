@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import steinbockLogo from "@/assets/steinbock-logo.png";
 
 const REMEMBER_KEY = "auth_remember";
 
@@ -69,6 +70,8 @@ export default function Login() {
     <div className="flex min-h-[calc(100vh-3rem)] items-center justify-center px-4">
       <Card className="w-full max-w-md">
         <CardHeader>
+          {/* Firmenlogo (20.12.2026) – dieselbe Datei wie in der Dashboard-Kopfzeile */}
+          <img src={steinbockLogo} alt="Steinbock Chalets" className="mx-auto mb-2 h-24 w-24 object-contain" />
           <CardTitle>Anmelden</CardTitle>
           <CardDescription>Bitte melde dich mit deinen Zugangsdaten an.</CardDescription>
         </CardHeader>

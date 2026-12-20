@@ -1,5 +1,6 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { STEINBOCK_LOGO_JPEG, STEINBOCK_LOGO_RATIO } from './steinbockLogoPdf';
 import {
   BiText, FilledContract, geld, InventoryGroup, ProtocolRow, ZUSTAND,
 } from '@/lib/rentalContract';
@@ -50,6 +51,8 @@ const neu = () => new jsPDF({ unit: 'mm', format: 'a4' });
 const y = (doc: jsPDF) => ((doc as any).lastAutoTable?.finalY ?? 20) as number;
 
 function kopf(doc: jsPDF, titel: string, unter: string) {
+  // Firmenlogo oben links (20.12.2026), 14 mm hoch – endet vor der Unterzeile (y 24)
+  doc.addImage(STEINBOCK_LOGO_JPEG, 'JPEG', RAND, 8, 14 * STEINBOCK_LOGO_RATIO, 14);
   doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.setTextColor(...BRAUN);
   doc.text(sauber(titel), 105, 18, { align: 'center' });
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(60);
