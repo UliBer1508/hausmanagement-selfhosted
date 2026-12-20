@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import { supabase } from '@/integrations/supabase/client';
 import type { TenantInfo } from '@/types';
@@ -10,7 +10,7 @@ import {
 } from '@/lib/propertyIssues';
 import {
   buildBookingIncome, buildPropertyFigures,
-  type BookingIncome, type FigureBooking, type IncomeBooking, type PropertyFigures,
+  type BookingIncome, type FigureBooking, type IncomeBooking, type Period, type PropertyFigures,
 } from '@/lib/propertyFigures';
 
 /**
@@ -48,7 +48,7 @@ export interface PropertyStatus extends PropertyStatusResult {
   nextBooking: PropertyBooking | null;
   /** Nur touristisch: alle kommenden Anreisen, früheste zuerst (Liste auf der Belegungskarte, 23.11.2026) */
   upcomingBookings: PropertyBooking[];
-  /** Kennzahlen laufendes Jahr (lib/propertyFigures.ts) */
+  /** Kennzahlen des gewählten Jahres, sonst laufendes Jahr (lib/propertyFigures.ts) */
   figures: PropertyFigures;
   /** Buchungseinnahmen nach Regel der Buchungsübersicht (Abreisejahr, 12.12.2026) */
   bookingIncome: BookingIncome;
@@ -88,13 +88,25 @@ const table = (name: string) => supabase.from(name as any) as any;
 const rowsOf = <T,>(r: LooseResult) => (r.data ?? []) as T[];
 const byHouse = <T extends HouseRef>(rows: T[], houseId: string) => rows.filter(r => r.house_id === houseId);
 
-export const usePropertyStatus = () =>
+/**
+ * `period` (20.12.2026, Übersicht „Vermietung"): gewählter Monat/Jahr. Ohne
+ * Angabe laufender Monat — der Häuser-Tab ruft ohne auf und rechnet wie bisher.
+ * Der Schlüssel beginnt weiter mit PROPERTY_STATUS_KEY, damit die bestehenden
+ * Invalidierungen (`['property-status']`) alle Zeiträume treffen.
+ * Stand-heute-Werte (Rückstand, laufender/nächster Gast, Probleme) hängen
+ * nicht vom Zeitraum ab.
+ */
+export const usePropertyStatus = (period?: Period) =>
   useQuery({
-    queryKey: PROPERTY_STATUS_KEY,
+    queryKey: [...PROPERTY_STATUS_KEY, period?.year ?? null, period?.month ?? null],
     staleTime: 5 * 60 * 1000,
+    // Beim Wechsel des Zeitraums die alten Zahlen stehen lassen, statt die
+    // Übersicht kurz auszublenden.
+    placeholderData: keepPreviousData,
     queryFn: async (): Promise<PropertyStatus[]> => {
       const today = new Date();
       const todayISO = format(today, 'yyyy-MM-dd');
+      const year = period?.year ?? today.getFullYear();
 
       const results: LooseResult[] = await Promise.all([
         table('houses').select('id, name, address, property_type, rental_type, tenant_info, living_area_sqm').order('name'),
@@ -110,18 +122,18 @@ export const usePropertyStatus = () =>
           .in('status', ['confirmed', 'checked_in'])
           .gte('check_out', todayISO)
           .order('check_in', { ascending: true }),
-        // Buchungen mit Anreise im laufenden Jahr (Kennzahlen), ohne Stornos
+        // Buchungen mit Anreise im gewählten Jahr (Kennzahlen), ohne Stornos
         table('bookings')
           .select('house_id, check_in, check_out, booking_amount')
           .neq('status', 'cancelled')
-          .gte('check_in', `${today.getFullYear()}-01-01`)
-          .lt('check_in', `${today.getFullYear() + 1}-01-01`),
+          .gte('check_in', `${year}-01-01`)
+          .lt('check_in', `${year + 1}-01-01`),
         // Buchungen, die ins laufende Jahr reichen ODER im Jahr bezahlt wurden, MIT
         // Stornos — Regel der Buchungsübersicht (Abreisejahr) + Eingang nach
         // paid_at (SQL 89), Übersicht „Vermietung" 12.12.2026
         table('bookings')
           .select('house_id, check_in, check_out, booking_amount, status, paid_at')
-          .or(`and(check_out.gte.${today.getFullYear()}-01-01,check_in.lt.${today.getFullYear() + 1}-01-01),paid_at.gte.${today.getFullYear()}-01-01`),
+          .or(`and(check_out.gte.${year}-01-01,check_in.lt.${year + 1}-01-01),and(paid_at.gte.${year}-01-01,paid_at.lt.${year + 1}-01-01)`),
       ]);
       const failed = results.find(r => r.error);
       if (failed?.error) throw failed.error;
@@ -183,8 +195,9 @@ export const usePropertyStatus = () =>
             livingAreaSqm: Number(h.living_area_sqm ?? 0),
             contractStart: h.tenant_info?.contract_start || null,
             today,
+            period,
           }),
-          bookingIncome: buildBookingIncome(incomeBookings.filter(b => b.house_id === h.id), today),
+          bookingIncome: buildBookingIncome(incomeBookings.filter(b => b.house_id === h.id), today, period),
         };
       });
     },

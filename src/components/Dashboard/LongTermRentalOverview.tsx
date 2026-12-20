@@ -5,9 +5,11 @@ import { de } from 'date-fns/locale';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Progress } from '@/components/ui/progress';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { usePropertyStatus, type PropertyStatus } from '@/hooks/usePropertyStatus';
+import type { Period } from '@/lib/propertyFigures';
 
 /**
  * Übersicht „Vermietung" über der Tab-Navigation (OriginalDashboard).
@@ -37,10 +39,50 @@ import { usePropertyStatus, type PropertyStatus } from '@/hooks/usePropertyStatu
  *
  * Ein-/Ausblenden und Auf-/Zuklappen gemerkt im Browser (localStorage) — reine
  * Ansichtseinstellung je Gerät.
+ *
+ * ZEITRAUM (20.12.2026, Uli-Auftrag nach Mockup „Vermietung Übersicht mit Monat
+ * und Jahr"): Auswahl Monat + Jahr in der Kopfzeile, Pfeile blättern monatsweise
+ * (im Jahresmodus jahresweise), „Heute" springt zurück. Monat „Ganzes Jahr" blendet
+ * die Monatsspalten aus. Jede zeitraumabhängige Zahl nennt den Zeitraum im Titel;
+ * Werte mit dem Kennzeichen „heute" bleiben der aktuelle Stand (Soll-Miete,
+ * Warmmiete, Vermietet, Rückstand/Offen, nächste Abreise, Gast/Mieter).
+ * „Einnahmen <Jahr>" = ganzes gewähltes Jahr, auch wenn ein Monat gewählt ist.
+ * Gemerkt wird der Zeitraum nur für die Sitzung (sessionStorage): Ein neuer
+ * Besuch beginnt wieder beim laufenden Monat.
  */
 
 const STORAGE_KEY = 'overview-show-long-term';
 const TOTAL_KEY = 'overview-show-rental-total';
+const PERIOD_KEY = 'overview-rental-period';
+
+const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+const MONTHS_SHORT = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+const WHOLE_YEAR = 'all';
+
+const currentPeriod = (): Period => {
+  const d = new Date();
+  return { year: d.getFullYear(), month: d.getMonth() };
+};
+
+const readPeriod = (): Period => {
+  try {
+    const raw = sessionStorage.getItem(PERIOD_KEY);
+    if (!raw) return currentPeriod();
+    const p = JSON.parse(raw) as Period;
+    if (typeof p.year !== 'number' || !(p.month === null || (p.month >= 0 && p.month <= 11))) return currentPeriod();
+    return p;
+  } catch {
+    return currentPeriod();
+  }
+};
+
+const writePeriod = (p: Period) => {
+  try {
+    sessionStorage.setItem(PERIOD_KEY, JSON.stringify(p));
+  } catch {
+    // Speicher nicht verfügbar — Auswahl gilt dann nur bis zum Neuladen
+  }
+};
 
 const eur = (n: number) =>
   new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(n);
@@ -92,12 +134,17 @@ const typeLabelOf = (p: PropertyStatus) => (p.propertyType ? PROPERTY_TYPE_LABEL
 const subtitleOf = (p: PropertyStatus) =>
   [p.address?.split('\n').join(', '), typeLabelOf(p)].filter(Boolean).join(' · ');
 
+/** Kennzeichen für Werte, die nicht vom gewählten Zeitraum abhängen */
+const TodayTag = () => (
+  <span className="rounded bg-gray-100 px-1.5 py-px text-[10px] font-semibold text-gray-600">heute</span>
+);
+
 /** Eine Kennzahl in der Summenleiste */
-const Figure = ({ label, value, sub, valueClass, subClass }: {
-  label: string; value: string; sub: string; valueClass?: string; subClass?: string;
+const Figure = ({ label, value, sub, valueClass, subClass, today }: {
+  label: string; value: string; sub: string; valueClass?: string; subClass?: string; today?: boolean;
 }) => (
   <div>
-    <div className="text-xs font-medium text-muted-foreground">{label}</div>
+    <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">{label}{today && <TodayTag />}</div>
     <div className={cn('text-xl font-bold tabular-nums', valueClass)}>{value}</div>
     <div className={cn('text-xs text-muted-foreground', subClass)}>{sub}</div>
   </div>
@@ -111,7 +158,8 @@ const RowLabel = ({ children, className }: { children: string; className: string
 
 const LongTermRentalOverview = () => {
   const navigate = useNavigate();
-  const { data, isLoading } = usePropertyStatus();
+  const [period, setPeriodState] = useState<Period>(readPeriod);
+  const { data, isLoading } = usePropertyStatus(period);
   const [show, setShow] = useState(() => readFlag(STORAGE_KEY, true));
   const [showTotal, setShowTotal] = useState(() => readFlag(TOTAL_KEY, true));
 
@@ -130,7 +178,30 @@ const LongTermRentalOverview = () => {
     writeFlag(TOTAL_KEY, !showTotal);
   };
 
-  const year = cards[0].figures.year;
+  // ---- Zeitraum ----
+  const now = currentPeriod();
+  const minYear = now.year - 5;
+  const maxYear = now.year + 1;
+  const setPeriod = (p: Period) => {
+    if (p.year < minYear || p.year > maxYear) return;
+    setPeriodState(p);
+    writePeriod(p);
+  };
+  const step = (delta: number) => {
+    if (period.month === null) { setPeriod({ year: period.year + delta, month: null }); return; }
+    const m = period.month + delta;
+    setPeriod({ year: period.year + Math.floor(m / 12), month: ((m % 12) + 12) % 12 });
+  };
+  const wholeYear = period.month === null;
+  const isNow = period.year === now.year && period.month === now.month;
+  const year = period.year;
+  const periodShort = wholeYear ? String(year) : `${MONTHS_SHORT[period.month!]} ${year}`;
+  const periodLong = wholeYear
+    ? `ganzes Jahr ${year}`
+    : `${MONTHS[period.month!]} ${year}${isNow ? ' (laufender Monat)' : ''}`;
+  // Soll = Fälligkeiten bis heute (lib/propertyFigures.ts): vergangenes Jahr = ganzes Jahr
+  const sollLabel = year < now.year ? `Soll ${year}` : 'Soll bis heute';
+  const years = Array.from({ length: maxYear - minYear + 1 }, (_, i) => String(minYear + i));
 
   // Fest
   const rented = objects.filter(p => !p.vacant);
@@ -157,7 +228,6 @@ const LongTermRentalOverview = () => {
     .map(p => p.currentBooking?.check_out ?? p.nextBooking?.check_out)
     .filter((d): d is string => !!d)
     .sort()[0];
-  const monthName = format(new Date(), 'MMMM', { locale: de });
 
   // Gesamt: Miete + alle Buchungseinnahmen des Jahres (auch ehemals touristischer Objekte)
   const formerTourist = all.filter(p => p.rentalType !== 'tourist' && p.bookingIncome.payoutYear > 0);
@@ -176,13 +246,73 @@ const LongTermRentalOverview = () => {
   return (
     <section className="mb-6 sm:mb-8 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 pt-4">
-        <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          Vermietung · {cards.length} {cards.length === 1 ? 'Objekt' : 'Objekte'}
-        </h2>
+        <div className="min-w-0">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Vermietung · {cards.length} {cards.length === 1 ? 'Objekt' : 'Objekte'}
+          </h2>
+          {show && <p className="text-sm font-semibold text-gray-900">Zeitraum: {periodLong}</p>}
+        </div>
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+        {show && (
+          <>
+            <div className="flex items-center gap-1 rounded-lg border border-gray-200 bg-white p-1">
+              <button
+                type="button"
+                aria-label={wholeYear ? 'Vorheriges Jahr' : 'Vorheriger Monat'}
+                onClick={() => step(-1)}
+                disabled={wholeYear ? year <= minYear : year <= minYear && period.month === 0}
+                className="grid h-11 w-11 place-items-center rounded-md text-gray-700 hover:bg-gray-100 disabled:opacity-40"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <Select
+                value={wholeYear ? WHOLE_YEAR : String(period.month)}
+                onValueChange={v => setPeriod({ year, month: v === WHOLE_YEAR ? null : Number(v) })}
+              >
+                <SelectTrigger aria-label="Monat" className="h-11 w-[136px] font-semibold">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={WHOLE_YEAR}>Ganzes Jahr</SelectItem>
+                  {MONTHS.map((m, i) => (
+                    <SelectItem key={m} value={String(i)}>{m}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select value={String(year)} onValueChange={v => setPeriod({ year: Number(v), month: period.month })}>
+                <SelectTrigger aria-label="Jahr" className="h-11 w-[88px] font-semibold">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {years.map(y => <SelectItem key={y} value={y}>{y}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <button
+                type="button"
+                aria-label={wholeYear ? 'Nächstes Jahr' : 'Nächster Monat'}
+                onClick={() => step(1)}
+                disabled={wholeYear ? year >= maxYear : year >= maxYear && period.month === 11}
+                className="grid h-11 w-11 place-items-center rounded-md text-gray-700 hover:bg-gray-100 disabled:opacity-40"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+            {!isNow && (
+              <button
+                type="button"
+                onClick={() => setPeriod(now)}
+                className="h-11 rounded-lg border border-gray-200 bg-white px-4 text-sm font-semibold text-blue-700 hover:bg-gray-50"
+              >
+                Heute
+              </button>
+            )}
+          </>
+        )}
         <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-lg border border-gray-200 bg-white px-3.5 text-sm font-medium text-gray-700">
           <Checkbox checked={show} onCheckedChange={v => toggle(v === true)} />
           Vermietung anzeigen
         </label>
+        </div>
       </div>
 
       {!show ? (
@@ -199,16 +329,39 @@ const LongTermRentalOverview = () => {
                   <div className="col-span-2 lg:col-span-1">
                     <RowLabel className="bg-green-100 text-green-800">Fest</RowLabel>
                   </div>
-                  <Figure label="Soll-Miete / Monat" value={eur(monthTarget)} sub={`Miete + NK, ${rented.length} vermietet`} />
-                  <Figure
-                    label={`Eingang ${monthName}`}
-                    value={eur(receivedMonth)}
-                    valueClass="text-green-700"
-                    sub={arrearsTotal > 0 ? `${eur(arrearsTotal)} Rückstand` : 'kein Rückstand'}
-                    subClass={arrearsTotal > 0 ? 'font-medium text-red-700' : undefined}
-                  />
-                  <Figure label={`Einnahmen ${year}`} value={eur(receivedYear)} sub={`Soll ${eur(dueYear)} · ${yearPercent} %`} />
-                  <Figure label="Vermietet" value={`${rented.length} / ${objects.length}`} sub={vacantCount === 0 ? 'alle vermietet' : `${vacantCount} frei`} />
+                  <Figure label="Soll-Miete / Monat" today value={eur(monthTarget)} sub={`Miete + NK, ${rented.length} vermietet`} />
+                  {wholeYear ? (
+                    <Figure
+                      label={`Einnahmen ${year}`}
+                      value={eur(receivedYear)}
+                      valueClass="text-green-700"
+                      sub={dueYear > 0 ? `${sollLabel} ${eur(dueYear)} · ${yearPercent} %` : 'kein Soll'}
+                    />
+                  ) : (
+                    <Figure
+                      label={`Eingang ${periodShort}`}
+                      value={eur(receivedMonth)}
+                      valueClass="text-green-700"
+                      sub={arrearsTotal > 0 ? `${eur(arrearsTotal)} Rückstand (heute)` : 'kein Rückstand (heute)'}
+                      subClass={arrearsTotal > 0 ? 'font-medium text-red-700' : undefined}
+                    />
+                  )}
+                  {wholeYear ? (
+                    <Figure
+                      label="Rückstand"
+                      today
+                      value={eur(arrearsTotal)}
+                      valueClass={arrearsTotal > 0 ? 'text-red-700' : undefined}
+                      sub={arrearsTotal > 0 ? 'Mietrückstand' : 'kein Rückstand'}
+                    />
+                  ) : (
+                    <Figure
+                      label={`Einnahmen ${year}`}
+                      value={eur(receivedYear)}
+                      sub={dueYear > 0 ? `${sollLabel} ${eur(dueYear)} · ${yearPercent} %` : 'kein Soll'}
+                    />
+                  )}
+                  <Figure label="Vermietet" today value={`${rented.length} / ${objects.length}`} sub={vacantCount === 0 ? 'alle vermietet' : `${vacantCount} frei`} />
                 </div>
               )}
 
@@ -222,13 +375,23 @@ const LongTermRentalOverview = () => {
                     value={String(touristBookings)}
                     sub={touristCancelled > 0 ? `${touristCancelled} storniert` : 'keine Stornos'}
                   />
-                  <Figure
-                    label={`Eingang ${monthName}`}
-                    value={eur(touristMonth)}
-                    sub={nextCheckOut ? `nächste Abreise ${fmtDay(nextCheckOut)}` : 'keine Abreise geplant'}
-                  />
+                  {!wholeYear && (
+                    <Figure
+                      label={`Eingang ${periodShort}`}
+                      value={eur(touristMonth)}
+                      sub={nextCheckOut ? `nächste Abreise ${fmtDay(nextCheckOut)} (heute)` : 'keine Abreise geplant (heute)'}
+                    />
+                  )}
                   <Figure label={`Einnahmen ${year}`} value={eur(touristPayout)} sub={tourist.map(p => p.name).join(', ')} />
-                  <Figure label={`Belegt ${year}`} value={`${touristNights} N.`} sub={`${touristOccupancy} % · ${upcomingCount} kommende`} />
+                  <Figure label={`Belegt ${year}`} value={`${touristNights} N.`} sub={`${touristOccupancy} % · ${upcomingCount} kommende (heute)`} />
+                  {wholeYear && (
+                    <Figure
+                      label="Nächste Abreise"
+                      today
+                      value={nextCheckOut ? fmtDay(nextCheckOut) : '–'}
+                      sub={`${upcomingCount} kommende`}
+                    />
+                  )}
                 </div>
               )}
 
@@ -254,21 +417,33 @@ const LongTermRentalOverview = () => {
                 {showTotal && (
                   <div className="grid grid-cols-2 gap-4 px-4 pb-4 lg:grid-cols-[7rem_repeat(4,minmax(0,1fr))]">
                     <div className="hidden lg:block" />
-                    <Figure label={`Eingang ${monthName}`} value={eur(grandMonth)} sub="Fest + Touristisch" />
+                    {wholeYear ? (
+                      <Figure
+                        label={`Einnahmen ${year}`}
+                        value={eur(grandTotal)}
+                        valueClass="text-2xl"
+                        sub={formerNote ? `inkl. ${formerNote}` : 'Miete + Buchungen'}
+                      />
+                    ) : (
+                      <Figure label={`Eingang ${periodShort}`} value={eur(grandMonth)} sub="Fest + Touristisch" />
+                    )}
                     <Figure
                       label="Offen"
+                      today
                       value={eur(arrearsTotal)}
                       valueClass={arrearsTotal > 0 ? 'text-red-700' : undefined}
                       sub={arrearsTotal > 0 ? 'Mietrückstand' : 'nichts offen'}
                     />
-                    <Figure
-                      label={`Einnahmen ${year}`}
-                      value={eur(grandTotal)}
-                      valueClass="text-2xl"
-                      sub={formerNote ? `inkl. ${formerNote}` : 'Miete + Buchungen'}
-                    />
+                    {!wholeYear && (
+                      <Figure
+                        label={`Einnahmen ${year}`}
+                        value={eur(grandTotal)}
+                        valueClass="text-2xl"
+                        sub={formerNote ? `inkl. ${formerNote}` : 'Miete + Buchungen'}
+                      />
+                    )}
                     <div>
-                      <div className="text-xs font-medium text-muted-foreground">Anteil</div>
+                      <div className="text-xs font-medium text-muted-foreground">Anteil {year}</div>
                       <div className="my-2 flex h-2 overflow-hidden rounded-full bg-gray-200">
                         <div className="bg-green-600" style={{ width: `${fixedShare}%` }} />
                         <div className="bg-blue-500" style={{ width: `${100 - fixedShare}%` }} />
@@ -314,11 +489,12 @@ const LongTermRentalOverview = () => {
                         ) : (
                           'Gerade kein Gast'
                         )}
+                        {' '}<TodayTag />
                       </div>
 
                       <div className="grid grid-cols-2 gap-3 rounded-lg bg-gray-50 p-3">
                         <div>
-                          <div className="text-xs font-medium text-muted-foreground">Ø pro Nacht</div>
+                          <div className="text-xs font-medium text-muted-foreground">Ø pro Nacht {bi.year}</div>
                           <div className="text-lg font-bold tabular-nums">{perNight > 0 ? eur(perNight) : '–'}</div>
                           <div className="text-xs tabular-nums text-muted-foreground">{bi.nights} Nächte</div>
                         </div>
@@ -408,7 +584,7 @@ const LongTermRentalOverview = () => {
 
                     <div className="grid grid-cols-2 gap-3 rounded-lg bg-gray-50 p-3">
                       <div>
-                        <div className="text-xs font-medium text-muted-foreground">Monat (warm)</div>
+                        <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">Warmmiete <TodayTag /></div>
                         <div className="text-lg font-bold tabular-nums">{state === 'vacant' ? '–' : eur(warm)}</div>
                         {state !== 'vacant' && (
                           <div className="text-xs tabular-nums text-muted-foreground">
@@ -420,7 +596,7 @@ const LongTermRentalOverview = () => {
                         <div className="text-xs font-medium text-muted-foreground">Jahr {f.year}</div>
                         <div className="text-lg font-bold tabular-nums">{eur(f.rentReceivedYear)}</div>
                         <div className="text-xs tabular-nums text-muted-foreground">
-                          {f.rentDueYearToDate > 0 ? `Soll bis heute ${eur(f.rentDueYearToDate)}` : 'kein Soll'}
+                          {f.rentDueYearToDate > 0 ? `${sollLabel} ${eur(f.rentDueYearToDate)}` : 'kein Soll'}
                         </div>
                       </div>
                     </div>
@@ -437,7 +613,7 @@ const LongTermRentalOverview = () => {
                         <span className="text-muted-foreground">{vacantIssue?.detail ?? 'Leer stehend'}</span>
                       ) : state === 'arrears' && p.arrears ? (
                         <span className="font-semibold text-red-700">
-                          {eur(p.arrears.rest)} offen seit {fmtDay(p.arrears.earliest)}
+                          {eur(p.arrears.rest)} offen seit {fmtDay(p.arrears.earliest)} (heute)
                         </span>
                       ) : month?.status === 'paid' ? (
                         <span className="font-semibold text-green-700">
