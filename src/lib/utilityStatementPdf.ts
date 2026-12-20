@@ -1,5 +1,6 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { STEINBOCK_LOGO_JPEG, STEINBOCK_LOGO_RATIO } from './steinbockLogoPdf';
 import { format } from 'date-fns';
 import { de } from 'date-fns/locale';
 import { UtilityStatement, UtilitySettings } from '@/hooks/useUtilityCosts';
@@ -54,6 +55,9 @@ const buildUtilityStatementPdf = (
   profileSettings?: ProfileSettings | null
 ): jsPDF => {
   const doc = new jsPDF();
+
+  // Firmenlogo oben rechts (20.12.2026)
+  doc.addImage(STEINBOCK_LOGO_JPEG, 'JPEG', 190 - 18 * STEINBOCK_LOGO_RATIO, 8, 18 * STEINBOCK_LOGO_RATIO, 18);
   
   // Header - Vermieter
   doc.setFontSize(10);
