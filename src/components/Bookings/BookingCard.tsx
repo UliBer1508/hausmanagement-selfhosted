@@ -13,6 +13,7 @@ import { useGuestLoyaltySettings } from '@/hooks/useSystemSettings';
 import { withLoyaltyDefaults } from '@/lib/guestLoyalty';
 import NotesQuickDialog from '@/components/shared/NotesQuickDialog';
 import ChangedByLine from '@/components/shared/ChangedByLine';
+import BookingPaymentBadge from '@/components/shared/BookingPaymentBadge';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { useQueryClient } from '@tanstack/react-query';
@@ -262,7 +263,7 @@ const BookingCard = ({ booking, colorVariant, onBookingUpdated }: BookingCardPro
               )}
             </div>
 
-            {/* Felder-Raster: Chalet, Check-in, Check-out */}
+            {/* Felder-Raster: Chalet, Check-in, Check-out, Zahlung */}
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-2">
               <div className="min-w-0">
                 <div className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Chalet</div>
@@ -275,6 +276,16 @@ const BookingCard = ({ booking, colorVariant, onBookingUpdated }: BookingCardPro
               <div className="min-w-0">
                 <div className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Check-out</div>
                 <div className="text-sm truncate">{format(parseISO(booking.check_out), 'dd.MM.yy', { locale: de })}</div>
+              </div>
+              {/* Zahlstatus wie im Tab "Buchungen" (gemeinsames Abzeichen).
+                  payment_status muss in jeder Abfrage, die diese Karte
+                  versorgt, mitgeladen werden — OriginalDashboard.tsx
+                  (dashboard-bookings-v2) und ConnectedBookingView.tsx (*) tun das. */}
+              <div className="min-w-0">
+                <div className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Zahlung</div>
+                <div className="text-sm">
+                  <BookingPaymentBadge status={booking.payment_status} className="text-[11px] px-1.5 py-0" />
+                </div>
               </div>
             </div>
 
