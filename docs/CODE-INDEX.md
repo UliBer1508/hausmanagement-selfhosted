@@ -434,6 +434,18 @@ Link Tab „Buchungen".
 zählt nach `paid_at`, ohne Datum (Altbuchungen) nach Abreise. „Einnahmen <Jahr>" bleibt beim Abreisejahr (= Buchungsübersicht);
 eine im Dezember bezahlte Buchung mit Abreise im Januar steht also im Eingang Dezember, aber in den Einnahmen des Folgejahrs.
 Abfrage in `usePropertyStatus` lädt dafür zusätzlich im Jahr bezahlte Buchungen (`.or(... paid_at.gte ...)`).
+**Zeitraum Monat/Jahr (NEU 20.12.2026, nach Design-Mockup „Vermietung Übersicht mit Monat und Jahr"):**
+Kopfzeile von `LongTermRentalOverview` hat ‹ [Monat ▾] [Jahr ▾] › + „Heute" (laufendes Jahr −5 bis +1;
+Monat „Ganzes Jahr" = `month: null`, blendet die Eingang-Spalten aus, Pfeile dann jahresweise). Gemerkt in
+`sessionStorage` `overview-rental-period` (neuer Besuch = laufender Monat). Typ `Period` in `lib/propertyFigures.ts`;
+`buildPropertyFigures({ …, period })` und `buildBookingIncome(…, today, period)` — ohne `period` exakt wie bisher
+(Häuser-Tab ruft `usePropertyStatus()` ohne auf; Test „ohne Zeitraum unverändert"). `usePropertyStatus(period)`:
+Schlüssel `['property-status', year, month]` (Präfix-Invalidierung `['property-status']` trifft alle),
+`placeholderData: keepPreviousData`, Jahresabfragen über `year` statt laufendem Jahr.
+**Stand heute, unabhängig vom Zeitraum** (Kennzeichen „heute" in der UI): Soll-Miete/Monat, Warmmiete,
+Vermietet, Rückstand/Offen, nächste Abreise, kommende Anreisen, aktueller Gast/Mieter, Probleme.
+„Soll bis heute" = Fälligkeiten ≤ heute → vergangenes Jahr heißt „Soll <Jahr>" (= ganzes Jahr).
+„Einnahmen <Jahr>" = ganzes gewähltes Jahr, auch bei gewähltem Monat.
 
 ---
 

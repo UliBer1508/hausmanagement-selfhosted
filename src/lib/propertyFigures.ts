@@ -23,6 +23,27 @@ import { openAmount, receivedAmount } from '@/lib/tenantPaymentMath';
  * - Belegung = gebuchte Nächte / Tage des Jahres (inkl. künftiger Buchungen).
  */
 
+/**
+ * Gewählter Zeitraum der Übersicht „Vermietung" (20.12.2026). `month` 0–11,
+ * `null` = ganzes Jahr. Ohne Angabe gilt der laufende Monat — so rechnet der
+ * Häuser-Tab weiter wie bisher.
+ *
+ * Bewusst NICHT vom Zeitraum abhängig (Stand heute): Soll bis heute
+ * (Fälligkeiten <= heute), nächste Fälligkeit, Mietjahre. Für ein vergangenes
+ * Jahr ergibt „Fälligkeit <= heute" von selbst das ganze Jahr, für ein
+ * künftiges 0.
+ */
+export interface Period {
+  year: number;
+  month: number | null;
+}
+
+/** "yyyy-MM" des gewählten Monats; im Jahresmodus der laufende Monat (heute). */
+const monthPrefixOf = (today: Date, period?: Period) =>
+  period && period.month !== null
+    ? `${period.year}-${String(period.month + 1).padStart(2, '0')}`
+    : format(today, 'yyyy-MM');
+
 export interface FigureBooking {
   check_in: string;
   check_out: string;
@@ -35,11 +56,11 @@ export interface PropertyFigures {
   rentReceivedYear: number;
   /** Festvermietung: heutige Warmmiete × 12 */
   rentTargetYear: number;
-  /** Festvermietung: eingegangenes Geld im laufenden Monat */
+  /** Festvermietung: eingegangenes Geld im gewählten (sonst laufenden) Monat */
   rentReceivedMonth: number;
   /** Festvermietung: Summe der Monatsmieten mit Fälligkeit im Jahr bis heute (Soll bis heute) */
   rentDueYearToDate: number;
-  /** Festvermietung: Monatsmiete des laufenden Monats — bezahlt, offen oder (noch) nicht angelegt */
+  /** Festvermietung: Monatsmiete des gewählten (sonst laufenden) Monats — bezahlt, offen oder (noch) nicht angelegt */
   currentMonthRent: { status: 'paid' | 'open'; dueDate: string; paymentDate: string | null; open: number } | null;
   /** Festvermietung: nächste angelegte Fälligkeit nach heute (null, wenn noch keine Zeile existiert) */
   nextDueDate: string | null;
@@ -63,11 +84,13 @@ export interface PropertyFigureInput {
   livingAreaSqm: number;
   contractStart: string | null;
   today: Date;
+  /** Gewählter Zeitraum; ohne Angabe laufender Monat */
+  period?: Period;
 }
 
 export const buildPropertyFigures = (input: PropertyFigureInput): PropertyFigures => {
-  const { payments, bookings, activeRent, activeAdditionalCosts, livingAreaSqm, contractStart, today } = input;
-  const year = today.getFullYear();
+  const { payments, bookings, activeRent, activeAdditionalCosts, livingAreaSqm, contractStart, today, period } = input;
+  const year = period?.year ?? today.getFullYear();
   const yearPrefix = String(year);
 
   const rentReceivedYear = payments
@@ -75,7 +98,7 @@ export const buildPropertyFigures = (input: PropertyFigureInput): PropertyFigure
     .reduce((s, p) => s + receivedAmount(p), 0);
 
   const todayISO = format(today, 'yyyy-MM-dd');
-  const monthPrefix = todayISO.slice(0, 7);
+  const monthPrefix = monthPrefixOf(today, period);
   const rentRows = payments.filter(p => p.payment_type !== 'special' && p.status !== 'cancelled');
 
   const rentReceivedMonth = payments
@@ -155,7 +178,7 @@ export interface BookingIncome {
   cancelled: number;
   /** Auszahlungen (ohne Stornos), Abreise im Jahr */
   payoutYear: number;
-  /** Auszahlungen (ohne Stornos), Zahlungseingang (sonst Abreise) im laufenden Monat */
+  /** Auszahlungen (ohne Stornos), Zahlungseingang (sonst Abreise) im gewählten (sonst laufenden) Monat */
   payoutMonth: number;
   /** Belegte Nächte im Jahr (gekappt) */
   nights: number;
@@ -165,10 +188,10 @@ export interface BookingIncome {
   lastCheckOut: string | null;
 }
 
-export const buildBookingIncome = (bookings: IncomeBooking[], today: Date): BookingIncome => {
-  const year = today.getFullYear();
+export const buildBookingIncome = (bookings: IncomeBooking[], today: Date, period?: Period): BookingIncome => {
+  const year = period?.year ?? today.getFullYear();
   const yearPrefix = String(year);
-  const monthPrefix = format(today, 'yyyy-MM');
+  const monthPrefix = monthPrefixOf(today, period);
   const active = bookings.filter(b => b.status !== 'cancelled');
   const inYear = active.filter(b => b.check_out.startsWith(yearPrefix));
   const yearStart = new Date(year, 0, 1);
