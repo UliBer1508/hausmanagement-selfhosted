@@ -1424,6 +1424,21 @@ Gastvergleich jetzt `gleicherGast` — Reihenfolge der Namensteile egal (Belvill
 schreibt „Hartmann Michael"), in `dokumentLesen` UND `buchungenZuordnen`.
 Tests: `src/test/buchungsUnterlage.test.ts`.
 
+**Belvilla-Aufenthaltsticket (NEU 20.12.2026):** Dokumenttyp „Aufenthaltsticket“ (Prüfart `buchung`,
+OneDrive-Ordner bleibt „Aufenthaltstiket“). `leseBelvillaAufenthaltsticket` (lib/buchungsUnterlage.ts,
+in `leseBuchungsUnterlage` eingehängt) liest Nummer (ohne Leerzeichen), Zeitraum („So. 17. Januar 2027“),
+Erwachsene/Kinder/Babys, Haustiere und aus dem Block „Kundenangaben“ → `kontakt` (Telefon, E-Mail,
+Adresse, „Ortschaft“ = Land - PLZ Ort, Sprache). Fußzeile (Belvillas eigene Tel./Mail) zählt nicht.
+Ein Ticket setzt den Typ direkt (sonst „Rechnung“ wegen „in Rechnung gestellt“).
+`planeGastNachtrag` füllt nur LEERE Felder in **`guests`** (`phone`, `email`, `street`, `postal_code`,
+`city`, `nationality`), Abweichungen nur melden; geschrieben in `useBuchungErgaenzen` über `guest_id` der
+Buchung (mit `.select()` + Gegenprobe), Vorschau im Lese-Kasten mit Präfix „Gast:“. `planeNachtrag`
+ergänzt zusätzlich `number_of_adults`/`number_of_children` (nur wenn der Stand sie geladen hat).
+„Buchung anlegen“ übernimmt E-Mail/Telefon/Erwachsene/Kinder ins Formular.
+**Zuordnungs-Reihenfolge in `dokumentLesen`:** Ist die Buchung belegt, steht sie auf Platz 2 (hinter dem
+ersten Absender), Portale ungleich `bookings.platform` fallen weg — sonst verdrängten „Booking.com“
+(Gast-Mail `@guest.booking.com`) und „Salzburg AG“ („Salzburgerland“) die Buchung.
+
 **Nebenkostenabrechnung lesen (NEU 09.12.2026, SQL 87):** Prüfart `nebenkosten`.
 - `lib/nebenkostenAbrechnung.ts` — reine Logik: `leseNebenkostenAbrechnung` (WEG-Jahresabrechnung:
   umlagefähige Positionen, Spalte „Ihr Anteil"; Heizkosten = „Ihre Gesamtkosten" der beigefügten

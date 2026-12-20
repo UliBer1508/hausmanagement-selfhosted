@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import type { Pruefung, ProviderRechnung, BuchungInfo, KontoauszugInfo } from '@/lib/documentStatus';
-import { gleicherGast, planeNachtrag, type GeleseneBuchung, type Nachtrag } from '@/lib/buchungsUnterlage';
+import { gleicherGast, planeNachtrag, planeGastNachtrag, type GeleseneBuchung, type Nachtrag, type GastStand } from '@/lib/buchungsUnterlage';
 import { useUpdateBooking } from '@/hooks/useBookings';
 import type { GeleseneNebenkosten } from '@/lib/nebenkostenAbrechnung';
 import { buchungsnummerSchluessel } from '@/lib/pdfText';
@@ -564,26 +564,63 @@ export function useBuchungErgaenzen() {
     }): Promise<Nachtrag> => {
       const { data: b, error } = await supabase
         .from('bookings')
-        .select('id, external_booking_id, platform, booking_amount, number_of_guests')
+        .select('id, guest_id, external_booking_id, platform, booking_amount, number_of_guests, number_of_adults, number_of_children')
         .eq('id', input.bookingId)
         .maybeSingle();
       if (error) throw error;
       if (!b) throw new Error('Die Buchung wurde nicht gefunden.');
 
       const plan = planeNachtrag(b, input.unterlage, input.platformKey);
-      if (Object.keys(plan.patch).length === 0) return plan;
+      if (Object.keys(plan.patch).length > 0) {
+        const neu = (await update.mutateAsync({ id: input.bookingId, ...plan.patch })) as unknown as Record<string, unknown>;
+        // Gegenprobe: steht jetzt wirklich drin, was eingetragen werden sollte?
+        const fehlt = Object.entries(plan.patch).filter(([feld, wert]) =>
+          String(neu?.[feld] ?? '') !== String(wert) && Number(neu?.[feld]) !== Number(wert));
+        if (fehlt.length > 0) {
+          throw new Error(`Buchung nicht vollständig ergänzt: ${fehlt.map(([f]) => f).join(', ')} fehlt weiterhin.`);
+        }
+      }
 
-      const neu = (await update.mutateAsync({ id: input.bookingId, ...plan.patch })) as unknown as Record<string, unknown>;
-      // Gegenprobe: steht jetzt wirklich drin, was eingetragen werden sollte?
-      const fehlt = Object.entries(plan.patch).filter(([feld, wert]) =>
-        String(neu?.[feld] ?? '') !== String(wert) && Number(neu?.[feld]) !== Number(wert));
-      if (fehlt.length > 0) {
-        throw new Error(`Buchung nicht vollständig ergänzt: ${fehlt.map(([f]) => f).join(', ')} fehlt weiterhin.`);
+      /*
+       * Gastdaten aus dem Aufenthaltsticket (20.12.2026): Telefon, E-Mail,
+       * Anschrift, Land — nur leere Felder in guests, ueber guest_id der
+       * Buchung (Gastdaten-Entdopplung: guests ist die einzige Quelle).
+       * Kein Hook fuer guests vorhanden; geschrieben wird wie in
+       * GuestEditDialog direkt, mit .select() und Gegenprobe.
+       */
+      if (input.unterlage.kontakt && b.guest_id) {
+        const { data: g, error: gErr } = await supabase
+          .from('guests')
+          .select('id, email, phone, street, postal_code, city, nationality')
+          .eq('id', b.guest_id)
+          .maybeSingle();
+        if (gErr) throw gErr;
+        if (g) {
+          const gPlan = planeGastNachtrag(g as GastStand, input.unterlage.kontakt);
+          if (Object.keys(gPlan.patch).length > 0) {
+            const { data: gNeu, error: uErr } = await supabase
+              .from('guests')
+              .update(gPlan.patch)
+              .eq('id', g.id)
+              .select('id, email, phone, street, postal_code, city, nationality');
+            if (uErr) throw uErr;
+            const zeile = gNeu?.[0] as Record<string, unknown> | undefined;
+            const fehlt = Object.entries(gPlan.patch).filter(([feld, wert]) => zeile?.[feld] !== wert);
+            if (!zeile || fehlt.length > 0) {
+              throw new Error(`Gast nicht ergänzt: ${fehlt.map(([f]) => f).join(', ') || 'keine Zeile getroffen (Schreibrechte?)'}.`);
+            }
+          }
+          plan.ergaenzt.push(...gPlan.ergaenzt.map((x) => `Gast: ${x}`));
+          plan.abweichungen.push(...gPlan.abweichungen.map((x) => `Gast: ${x}`));
+        }
       }
       return plan;
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['documents'] });
+      qc.invalidateQueries({ queryKey: ['guests'] });
+      qc.invalidateQueries({ queryKey: ['guests-with-bookings'] });
+      qc.invalidateQueries({ queryKey: ['dashboard-bookings-v2'] });
     },
   });
 }

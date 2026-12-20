@@ -18,8 +18,8 @@ import { supabase } from '@/integrations/supabase/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import CreateBookingDialog, { type BookingPrefillData } from '@/components/Bookings/CreateBookingDialog';
 import {
-  leseBuchungsUnterlage, notizAusUnterlage, gleicherGast, planeNachtrag,
-  type GeleseneBuchung, type Nachtrag,
+  leseBuchungsUnterlage, notizAusUnterlage, gleicherGast, planeNachtrag, planeGastNachtrag,
+  type GeleseneBuchung, type Nachtrag, type GastStand,
 } from '@/lib/buchungsUnterlage';
 import DocumentSettings from '@/components/Documents/DocumentSettings';
 import {
@@ -148,10 +148,14 @@ export default function DocumentsTab() {
     return {
       house_id: hausId,
       guest_name: a.gast,
-      guest_email: '',
+      // Kontaktdaten nur aus dem Aufenthaltsticket (20.12.2026)
+      guest_email: a.kontakt?.email ?? '',
+      guest_phone: a.kontakt?.telefon ?? undefined,
       check_in: new Date(`${a.anreise}T12:00:00`),
       check_out: new Date(`${a.abreise}T12:00:00`),
       number_of_guests: Math.max(1, a.gaeste),
+      number_of_adults: a.erwachsene || undefined,
+      number_of_children: a.kinder ?? undefined,
       booking_amount: a.betrag ?? undefined,
       notes: notizAusUnterlage(a),
       platform,
@@ -760,7 +764,7 @@ function StatusDialog({ d, status, onClose, onTyp, onBuchungAnlegen }: {
     setLiest(true);
     try {
       const a = leseBuchungsUnterlage(await leseDateiText(f));
-      if (!a) throw new Error('In diesem PDF wurde keine Buchungsübersicht erkannt (bisher nur Belvilla).');
+      if (!a) throw new Error('In diesem PDF wurde keine Buchungsübersicht und kein Aufenthaltsticket erkannt (bisher nur Belvilla).');
       await saveAusgelesen.mutateAsync({ doc: d, ausgelesen: a });
       onBuchungAnlegen(a);
     } catch (e) {
@@ -865,7 +869,8 @@ function StatusDialog({ d, status, onClose, onTyp, onBuchungAnlegen }: {
               <div className="space-y-2 border-t pt-3">
                 <p className="text-xs text-muted-foreground">
                   Buchung {fmtDate(d.buchung_info.check_in)} · {d.buchung_info.gast ?? 'ohne Gast'}. Leere Felder
-                  (Buchungsnummer, Portal, Betrag, Gäste) werden aus der Unterlage gefüllt, vorhandene Werte bleiben.
+                  (Buchungsnummer, Portal, Betrag, Gäste; beim Aufenthaltsticket auch Telefon, E-Mail, Anschrift
+                  und Land des Gastes) werden aus der Unterlage gefüllt, vorhandene Werte bleiben.
                 </p>
                 <Button variant="outline" onClick={ergaenzen} disabled={busy}>
                   {buchungErgaenzen.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />}
@@ -1474,10 +1479,18 @@ export function AblageDialog({ types, onClose, preset }: {
       const text = await leseDateiText(file);
 
       // 1 — Dokumenttyp
-      const typTreffer = findeTreffer(
-        text,
-        types.map((t) => ({ id: t.id, name: t.name })),
-      )[0];
+      // Erkanntes Aufenthaltsticket (20.12.2026) schlaegt die Wortsuche: Im
+      // Ticket steht „in Rechnung gestellt", daraus wurde sonst Typ „Rechnung".
+      const fruehGelesen = leseBuchungsUnterlage(text);
+      const ticketTyp = fruehGelesen?.quelle === 'aufenthaltsticket'
+        ? types.find((t) => /aufenthalt/i.test(t.name))
+        : undefined;
+      const typTreffer: Treffer | undefined = ticketTyp
+        ? { id: ticketTyp.id, name: ticketTyp.name, punkte: 100, begriffe: [], grund: 'Belvilla-Aufenthaltsticket erkannt' }
+        : findeTreffer(
+          text,
+          types.map((t) => ({ id: t.id, name: t.name })),
+        )[0];
       if (typTreffer) setTypeId(typTreffer.id);
 
       // 2 — Objekte. Alle Arten gemeinsam bewerten, damit der
@@ -1526,14 +1539,15 @@ export function AblageDialog({ types, onClose, preset }: {
       type GefundeneBuchung = {
         id: string; external_booking_id: string | null; house_id: string; check_in: string;
         platform: string | null; booking_amount: number | null; number_of_guests: number | null;
-        guests: { name: string } | null;
+        number_of_adults: number | null; number_of_children: number | null;
+        guests: ({ name: string } & GastStand) | null;
       };
       let buchungStand: GefundeneBuchung | null = null;
       let portalKeyGefunden: string | null = null;
       try {
         const { data: mitNummer, error: nErr } = await supabase
           .from('bookings')
-          .select('id, external_booking_id, house_id, check_in, platform, booking_amount, number_of_guests, guests!bookings_guest_id_fkey(name)')
+          .select('id, external_booking_id, house_id, check_in, platform, booking_amount, number_of_guests, number_of_adults, number_of_children, guests!bookings_guest_id_fkey(name, email, phone, street, postal_code, city, nationality)')
           .not('external_booking_id', 'is', null)
           .limit(5000);
         if (nErr) throw nErr;
@@ -1571,7 +1585,7 @@ export function AblageDialog({ types, onClose, preset }: {
         if (u) {
           const { data: amTag, error: tErr } = await supabase
             .from('bookings')
-            .select('id, house_id, check_in, external_booking_id, platform, booking_amount, number_of_guests, guests!bookings_guest_id_fkey(name)')
+            .select('id, house_id, check_in, external_booking_id, platform, booking_amount, number_of_guests, number_of_adults, number_of_children, guests!bookings_guest_id_fkey(name, email, phone, street, postal_code, city, nationality)')
             .gte('check_in', u.anreise)
             .lte('check_in', `${u.anreise}T23:59:59`)
             .neq('status', 'cancelled');
@@ -1636,7 +1650,25 @@ export function AblageDialog({ types, onClose, preset }: {
         const belegt = new Set(belegHaeuser.map((x) => x.treffer.id));
         uebrige = [...belegHaeuser, ...uebrige.filter((x) => !belegt.has(x.treffer.id))];
       }
-      const reihe = [...absender, ...(buchung ? [buchung] : []), ...uebrige].slice(0, 3);
+      /*
+       * Reihenfolge (20.12.2026): Ist die Buchung BELEGT (Nummer oder Gast +
+       * Anreise), kommt sie direkt hinter den ersten Absender, danach das Haus.
+       * Weitere Absender nur noch auf freie Plaetze, und ein Portal, das nicht
+       * das Portal der Buchung ist, faellt ganz weg. Anlass: Aufenthaltsticket
+       * 1N5TTBBV — „Booking.com" (aus der Gast-Mail …@guest.booking.com) und
+       * „Salzburg AG" (aus „Salzburgerland" in der Hausbeschreibung) belegten
+       * alle drei Plaetze, die gefundene Buchung fiel heraus.
+       */
+      let reihe: Array<{ art: LinkTarget; treffer: Treffer }>;
+      if (buchung) {
+        const portalDerBuchung = buchungStand?.platform?.toLowerCase();
+        const passendeAbsender = absender.filter((x) => x.art !== 'portal'
+          || !portalDerBuchung
+          || portale.find((p) => p.id === x.treffer.id)?.key?.toLowerCase() === portalDerBuchung);
+        reihe = [...passendeAbsender.slice(0, 1), buchung, ...uebrige, ...passendeAbsender.slice(1)].slice(0, 3);
+      } else {
+        reihe = [...absender, ...uebrige].slice(0, 3);
+      }
 
       if (reihe[0]) { setTarget(reihe[0].art); setEntityId(reihe[0].treffer.id); }
       if (reihe[1]) { setArt2(reihe[1].art); setId2(reihe[1].treffer.id); }
@@ -1648,16 +1680,19 @@ export function AblageDialog({ types, onClose, preset }: {
       // sonst die Nummer hinter „Buchungsnummer"/„Rechnungsnummer".
       const typNeu = types.find((x) => x.id === (typTreffer?.id ?? typeId));
       // Buchungsunterlage (bisher Belvilla): Daten fuer „Buchung anlegen" merken.
-      const unterlage = leseBuchungsUnterlage(text);
+      const unterlage = fruehGelesen;
       setAusgelesen(unterlage);
       // Buchung da, aber Angaben fehlen (z. B. von Hand ohne Buchungsnummer
       // angelegt): merken, was beim Ablegen nachgetragen wird.
       if (unterlage && buchungStand) {
-        setNachtrag({
-          bookingId: buchungStand.id,
-          plan: planeNachtrag(buchungStand, unterlage, portalKeyGefunden),
-          platformKey: portalKeyGefunden,
-        });
+        // Vorschau wie beim Schreiben (useBuchungErgaenzen): Buchung + Gast.
+        const plan = planeNachtrag(buchungStand, unterlage, portalKeyGefunden);
+        if (buchungStand.guests) {
+          const g = planeGastNachtrag(buchungStand.guests, unterlage.kontakt);
+          plan.ergaenzt.push(...g.ergaenzt.map((x) => `Gast: ${x}`));
+          plan.abweichungen.push(...g.abweichungen.map((x) => `Gast: ${x}`));
+        }
+        setNachtrag({ bookingId: buchungStand.id, plan, platformKey: portalKeyGefunden });
       }
       // Die Nummer, wie sie im DOKUMENT steht — der Abgleich ignoriert Leerzeichen.
       const ref = unterlage?.nummer
