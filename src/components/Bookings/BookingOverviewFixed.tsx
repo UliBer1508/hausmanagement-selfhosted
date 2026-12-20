@@ -44,6 +44,7 @@ import { useGuestLoyaltySettings } from '@/hooks/useSystemSettings';
 import { withLoyaltyDefaults } from '@/lib/guestLoyalty';
 import { getCountryName } from '@/lib/countries';
 import NotesQuickDialog from '@/components/shared/NotesQuickDialog';
+import BookingPaymentBadge from '@/components/shared/BookingPaymentBadge';
 
 // Helper function to get country code (compact display)
 const getCountryCode = (code: string | undefined) => {
@@ -491,17 +492,10 @@ const BookingOverviewFixed = ({ autoOpenBookingId, onBookingOpened }: BookingOve
     }
   };
 
-  const getPaymentStatusBadge = (paymentStatus: string | null | undefined) => {
-    switch (paymentStatus) {
-      case 'paid':
-        return <Badge className="bg-green-100 text-green-800 border-green-300">💰 Bezahlt</Badge>;
-      case 'partial':
-        return <Badge className="bg-orange-100 text-orange-800 border-orange-300">⚠️ Teilweise</Badge>;
-      case 'pending':
-      default:
-        return <Badge className="bg-yellow-100 text-yellow-800 border-yellow-300">💤 Ausstehend</Badge>;
-    }
-  };
+  // Gemeinsames Abzeichen, identisch mit der Übersichtskarte (BookingCard).
+  const getPaymentStatusBadge = (paymentStatus: string | null | undefined) => (
+    <BookingPaymentBadge status={paymentStatus} />
+  );
 
   const getServiceInfo = (bookingId: string) => {
     if (!serviceTasks) return null;

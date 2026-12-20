@@ -173,6 +173,14 @@ Danach Etappe 5/6: `guest_id` auf `NOT NULL`, Kopiespalten löschen.
 | Verknüpfte Ansicht + Übersicht | `Bookings/BookingCard.tsx` |
 | Tab „Buchungen" (Liste/Detail) | `Bookings/BookingOverviewFixed.tsx` |
 
+**Zahlstatus der Buchung (NEU 20.12.2026):** Beide Karten zeigen `bookings.payment_status`
+über dasselbe Abzeichen `shared/BookingPaymentBadge.tsx` (💰 Bezahlt / ⚠️ Teilweise / 💤 Ausstehend).
+In `BookingCard` als viertes Feld „Zahlung“ im Felder-Raster. Datenquelle: `payment_status` steht in
+der Abfrage `dashboard-bookings-v2` (`pages/OriginalDashboard.tsx`) und kommt in
+`ConnectedBookingView.tsx` über `*` — wer eine dieser Abfragen kürzt, muss das Feld behalten.
+**Nicht verwechseln** mit dem Zahlstatus der Reinigungsaufträge (`service_tasks.payment_status`,
+eigene Badges in `ServiceTaskCard` / `CleaningManagement`).
+
 ### „Marketing-Aktion passt zur Buchung" — zwei Aufrufer, EINE Regel (NEU 13.12.2026)
 
 | Sichtbar in | Datei | Rolle |
