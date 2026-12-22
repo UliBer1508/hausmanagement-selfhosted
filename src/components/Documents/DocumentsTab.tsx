@@ -35,7 +35,7 @@ import {
 } from '@/lib/documentStatus';
 import {
   leseDateiText, findeTreffer, trefferBegruendung, adressBegriffe, ortsBegriffe,
-  findeBuchungsnummer, findeReferenz, type Treffer,
+  findeBuchungsnummer, findeReferenz, findeVerfahren, findeRechtswoerter, type Treffer,
 } from '@/lib/pdfText';
 import { useCreateLaundryInvoice } from '@/hooks/useLaundryInvoices';
 import CleaningInvoicePanel, {
@@ -1485,12 +1485,49 @@ export function AblageDialog({ types, onClose, preset }: {
       const ticketTyp = fruehGelesen?.quelle === 'aufenthaltsticket'
         ? types.find((t) => /aufenthalt/i.test(t.name))
         : undefined;
-      const typTreffer: Treffer | undefined = ticketTyp
+      const typNachWoertern: Treffer | undefined = ticketTyp
         ? { id: ticketTyp.id, name: ticketTyp.name, punkte: 100, begriffe: [], grund: 'Belvilla-Aufenthaltsticket erkannt' }
         : findeTreffer(
           text,
           types.map((t) => ({ id: t.id, name: t.name })),
         )[0];
+
+      /*
+       * Rechtliches Verfahren ueber das Aktenzeichen (22.12.2026).
+       * Anlass: Klageerweiterung des Anwalts — Text gelesen, nichts erkannt,
+       * obwohl das Aktenzeichen am Verfahren steht.
+       * Ein Fehlschlag ist kein Abbruch, die Wortsuche laeuft trotzdem.
+       */
+      type VerfahrenZeile = { id: string; title: string; file_number: string | null; house_id: string | null };
+      let verfahren: VerfahrenZeile | null = null;
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Tabelle fehlt in types.ts
+        const { data: faelle, error: vErr } = await (supabase as any)
+          .from('legal_cases')
+          .select('id, title, file_number, house_id')
+          .not('file_number', 'is', null);
+        if (vErr) throw vErr;
+        verfahren = findeVerfahren(text, (faelle ?? []) as VerfahrenZeile[]);
+      } catch (e) {
+        console.error('[Dokument lesen] Verfahren über Aktenzeichen:', e);
+      }
+
+      // Typ „Rechtlich relevante Dokumente": mit Aktenzeichen immer — ausser es
+      // ist erkennbar eine Rechnung (die Anwaltsrechnung nennt das Aktenzeichen
+      // auch). Ohne Aktenzeichen nur, wenn die Wortsuche keinen Typ fand.
+      const rechtTyp = types.find((t) => /recht/i.test(t.name));
+      const istRechnung = !!typNachWoertern
+        && types.find((t) => t.id === typNachWoertern.id)?.pruefung === 'zahlung'
+        && !!findeReferenz(text, 'zahlung');
+      const rechtsWoerter = verfahren || typNachWoertern ? [] : findeRechtswoerter(text);
+      const typTreffer: Treffer | undefined = rechtTyp && ((verfahren && !istRechnung) || rechtsWoerter.length > 0)
+        ? {
+          id: rechtTyp.id, name: rechtTyp.name, punkte: 100, begriffe: [],
+          grund: verfahren
+            ? `Aktenzeichen „${verfahren.file_number}"`
+            : rechtsWoerter.slice(0, 3).map((w) => `„${w}"`).join(', '),
+        }
+        : typNachWoertern;
       if (typTreffer) setTypeId(typTreffer.id);
 
       // 2 — Objekte. Alle Arten gemeinsam bewerten, damit der
@@ -1666,6 +1703,22 @@ export function AblageDialog({ types, onClose, preset }: {
           || !portalDerBuchung
           || portale.find((p) => p.id === x.treffer.id)?.key?.toLowerCase() === portalDerBuchung);
         reihe = [...passendeAbsender.slice(0, 1), buchung, ...uebrige, ...passendeAbsender.slice(1)].slice(0, 3);
+      } else if (verfahren) {
+        // Haus zuerst (bestimmt den Ablageort), dann das Verfahren.
+        const v = verfahren;
+        const haus = alleHaeuser.find((x) => x.id === v.house_id);
+        reihe = [
+          ...(haus ? [{
+            art: 'haus' as LinkTarget,
+            treffer: { id: haus.id, name: haus.label, punkte: 100, begriffe: [], grund: 'Haus des Verfahrens' },
+          }] : []),
+          {
+            art: 'verfahren' as LinkTarget,
+            treffer: { id: v.id, name: v.title, punkte: 100, begriffe: [], grund: `Aktenzeichen „${v.file_number}"` },
+          },
+          ...absender,
+          ...uebrige.filter((x) => x.treffer.id !== v.house_id),
+        ].slice(0, 3);
       } else {
         reihe = [...absender, ...uebrige].slice(0, 3);
       }

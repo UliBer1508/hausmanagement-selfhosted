@@ -157,6 +157,19 @@ Wort „haus" in HAUScode/HAUStiere.
    Buchungen auf diesem Portal hat (Wald Chalet = nur Belvilla).
 4. Gattungswörter (`haus`, `wohnung`, `chalet` …) zählen nicht als Einzelbegriff.
 
+### Gerichts- und Anwaltsschreiben erkennen (NEU 22.12.2026)
+
+Anlass: Eine Klageerweiterung wurde gelesen, aber „nichts Bekanntes gefunden" —
+im Text stand „Winthirstr. 4" statt „Winthirstrasse 4", und das Aktenzeichen
+wurde nicht verglichen. „Dokument lesen" macht seitdem:
+
+1. **Aktenzeichen** (`legal_cases.file_number`) im Text → Verfahren, Haus und Typ
+   „Rechtlich relevante Dokumente" vorbelegt. Voraussetzung: Das Aktenzeichen ist
+   am Verfahren eingetragen. Erkennbare Rechnungen behalten den Typ „Rechnung".
+2. **Straßennamen**: „str." vor einer Hausnummer, „straße" und „strasse" sind gleich.
+3. **Rechtswörter** (Klage, Amtsgericht, Rechtsanwalt …): ab zwei verschiedenen wird
+   der Typ gesetzt, sofern kein anderer Typ gefunden wurde.
+
 ### Status: bezahlt? Buchung erfasst? (NEU 01.10.2026, SQL 62)
 
 **Anlass (Uli):** In der Liste war nicht zu sehen, ob eine Rechnung bezahlt ist

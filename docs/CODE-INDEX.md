@@ -685,6 +685,12 @@ angeboten bekommt, entscheidet allein `getCategoriesForHouse()` in
   `useDocumentsForCase`, Knopf öffnet `AblageDialog` aus `DocumentsTab.tsx` mit
   `preset`: Haus des Verfahrens, Typ „Rechtlich relevante Dokumente",
   `verfahrenId` wird IMMER zusätzlich verknüpft — auch nach „Dokument lesen").
+- **„Dokument lesen" erkennt Verfahren (NEU 22.12.2026):** `findeVerfahren()` in
+  `src/lib/pdfText.ts` vergleicht `legal_cases.file_number` mit dem Text →
+  Typ „Rechtlich relevante Dokumente", 1. Haus, 2. Verfahren. Ohne Aktenzeichen
+  setzt `findeRechtswoerter()` nur den Typ (ab zwei Rechtswörtern).
+  `strasseAngleichen()`: „str.", „straße", „strasse" gelten als gleich.
+  Tests: `src/test/pdfTextRecht.test.ts`.
   `legal_case_files` und Bucket `legal-files` aus SQL 70 sind entfernt.
 - Offen: Fristwarnung in Max' Morgen-Zusammenfassung.
 
