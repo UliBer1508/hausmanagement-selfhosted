@@ -647,6 +647,23 @@ function begriffeAus(k: Kandidat): string[] {
   return [...menge];
 }
 
+/**
+ * Gleicht Schreibweisen von „Straße" an: „Winthirstr. 4", „Winthirstraße 4"
+ * und „Winthirstrasse 4" werden zu „winthirstrasse 4".
+ *
+ * ANLASS, am 22.12.2026 an der Klageerweiterung (AG München) belegt: Im
+ * Schreiben steht „Winthirstr. 4", in den Stammdaten „Winthirstrasse 4" —
+ * kein Treffer, die Wohnung wurde nicht erkannt.
+ *
+ * Die Abkuerzung wird nur VOR EINER HAUSNUMMER aufgeloest, damit andere
+ * Woerter auf „str" unberuehrt bleiben. Erwartet Kleinschreibung.
+ */
+export function strasseAngleichen(lower: string): string {
+  return lower
+    .replace(/straße/g, 'strasse')
+    .replace(/str\.\s*(?=\d)/g, 'strasse ');
+}
+
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
@@ -686,7 +703,10 @@ function bewerteBegriff(lower: string, begriff: string): { punkte: number; anzah
   const NACH = '(?![\\p{L}\\p{N}])';
 
   const exakt = lower.match(new RegExp(`${VOR}${b}${NACH}`, 'gu'))?.length ?? 0;
-  const alleAnfang = lower.match(new RegExp(`${VOR}${b}`, 'gu'))?.length ?? 0;
+  // Endet der Begriff auf eine Ziffer (Hausnummer), darf keine weitere folgen:
+  // „Musterstr. 4" ist nicht „Musterstr. 44" (22.12.2026).
+  const KEINE_ZIFFER = /\d$/.test(begriff) ? '(?!\\d)' : '';
+  const alleAnfang = lower.match(new RegExp(`${VOR}${b}${KEINE_ZIFFER}`, 'gu'))?.length ?? 0;
   const teil = Math.max(0, alleAnfang - exakt);
 
   if (exakt === 0 && teil === 0) return { punkte: 0, anzahl: 0 };
@@ -734,7 +754,7 @@ export function findeTreffer(
    */
   orte?: Set<string>,
 ): Treffer[] {
-  const lower = text.toLowerCase();
+  const lower = strasseAngleichen(text.toLowerCase());
 
   // Zaehlen, in wie vielen Kandidatennamen jedes Einzelwort vorkommt.
   const wortZaehler = new Map<string, number>();
@@ -758,7 +778,7 @@ export function findeTreffer(
         // Name ("gemeinde neukirchen") bleibt als Begriff erhalten.
         if (!b.includes(' ') && orte?.has(b)) continue;
 
-        const { punkte: p, anzahl } = bewerteBegriff(lower, b);
+        const { punkte: p, anzahl } = bewerteBegriff(lower, strasseAngleichen(b));
         if (anzahl === 0) continue;
         punkte += p;
         begriffe.push({ begriff: b, anzahl });
@@ -810,6 +830,44 @@ export function findeBuchungsnummer<B extends { external_booking_id: string | nu
     return new RegExp(`(?<![\\p{L}\\p{N}])${muster}(?![\\p{L}\\p{N}])`, 'u').test(lower);
   });
   return treffer.length === 1 ? treffer[0] : null;
+}
+
+/**
+ * Sucht das rechtliche Verfahren ueber sein AKTENZEICHEN (22.12.2026).
+ *
+ * Gericht und Anwalt drucken es auf jedes Schreiben („461 C 15171/26") — es
+ * ist so eindeutig wie eine Buchungsnummer und wird genauso verglichen: ohne
+ * Leerzeichen, als ganzes Wort, bei mehreren Treffern keiner. Mehrere
+ * Verfahren mit demselben Aktenzeichen entscheidet der Mensch.
+ */
+export function findeVerfahren<V extends { file_number: string | null }>(
+  text: string,
+  verfahren: V[],
+): V | null {
+  const treffer = findeBuchungsnummer(
+    text,
+    verfahren.map((v) => ({ external_booking_id: v.file_number, verfahren: v })),
+  );
+  return treffer?.verfahren ?? null;
+}
+
+/** Woerter, an denen ein Schreiben von Gericht oder Anwalt erkennbar ist. */
+const RECHTSWOERTER = [
+  'klage', 'klageschrift', 'klageerweiterung', 'räumungsklage', 'kläger', 'klägerin',
+  'beklagte', 'beklagten', 'beklagter', 'amtsgericht', 'landgericht', 'rechtsanwalt',
+  'rechtsanwältin', 'rechtsanwälte', 'aktenzeichen', 'schriftsatz', 'streitgegenständliche',
+];
+
+/**
+ * Welche Rechtswoerter im Text stehen (22.12.2026). Ab ZWEI verschiedenen gilt
+ * das Dokument als Rechtsdokument — eines allein reicht nicht: „Amtsgericht"
+ * steht mit der Handelsregisternummer im Fuss vieler Firmenrechnungen.
+ */
+export function findeRechtswoerter(text: string): string[] {
+  const lower = text.toLowerCase();
+  const gefunden = RECHTSWOERTER.filter((w) =>
+    new RegExp(`(?<![\\p{L}\\p{N}])${w}(?![\\p{L}\\p{N}])`, 'u').test(lower));
+  return gefunden.length >= 2 ? gefunden : [];
 }
 
 /** Vergleichsschluessel einer Buchungsnummer: klein, ohne jeden Leerraum. */
