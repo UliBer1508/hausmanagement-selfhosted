@@ -77,6 +77,15 @@ import {
  * kann mehrere Saetze lang sein.
  */
 
+/**
+ * Fenster, die auch am Handy passen (22.12.2026).
+ * DialogContent ist ein Grid: Ohne min-w-0 machen lange Dateinamen den Inhalt
+ * breiter als das Fenster, Auswahlfeld und Knoepfe werden rechts abgeschnitten.
+ */
+const FENSTER_SCHMAL = '[&>*]:min-w-0';
+/** Knopfzeile: am Handy untereinander und volle Breite, sonst rechts nebeneinander. */
+const KNOPFZEILE = 'flex flex-col-reverse gap-2 sm:flex-row sm:justify-end';
+
 const LINK_TARGETS: { key: LinkTarget; label: string }[] = [
   { key: 'provider', label: 'Dienstleister' },
   { key: 'vendor', label: 'Vendor' },
@@ -646,10 +655,10 @@ function TypDialog({ d, types, onClose }: { d: DocumentRow; types: DocumentType[
 
   return (
     <Dialog open onOpenChange={() => !aendern.isPending && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className={cn(FENSTER_SCHMAL, 'sm:max-w-md')}>
         <DialogHeader>
           <DialogTitle>Dokumenttyp ändern</DialogTitle>
-          <DialogDescription className="truncate">{d.file_name}</DialogDescription>
+          <DialogDescription className="[overflow-wrap:anywhere]">{d.file_name}</DialogDescription>
         </DialogHeader>
         <Select value={typeId} onValueChange={setTypeId}>
           <SelectTrigger><SelectValue placeholder="Typ wählen" /></SelectTrigger>
@@ -657,11 +666,11 @@ function TypDialog({ d, types, onClose }: { d: DocumentRow; types: DocumentType[
             {types.map((t) => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
           </SelectContent>
         </Select>
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
           Die Datei bleibt in ihrem OneDrive-Ordner ({d.onedrive_path || '—'}). Es ändern sich nur
           der Typ und damit, was als „erledigt" gilt.
         </p>
-        <div className="flex justify-end gap-2">
+        <div className={KNOPFZEILE}>
           <Button variant="outline" onClick={onClose} disabled={aendern.isPending}>Abbrechen</Button>
           <Button onClick={sichern} disabled={aendern.isPending || !typeId || typeId === d.document_type_id}>Speichern</Button>
         </div>
@@ -692,10 +701,10 @@ function NotizDialog({ d, onClose }: { d: any; onClose: () => void }) {
 
   return (
     <Dialog open onOpenChange={() => !speichern.isPending && onClose()}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className={cn(FENSTER_SCHMAL, 'sm:max-w-lg')}>
         <DialogHeader>
           <DialogTitle>Notiz</DialogTitle>
-          <DialogDescription className="truncate">{d.file_name}</DialogDescription>
+          <DialogDescription className="[overflow-wrap:anywhere]">{d.file_name}</DialogDescription>
         </DialogHeader>
 
         <Textarea
@@ -711,7 +720,7 @@ function NotizDialog({ d, onClose }: { d: any; onClose: () => void }) {
           Freier Text. Leeren und speichern entfernt die Notiz.
         </p>
 
-        <div className="flex justify-end gap-2">
+        <div className={KNOPFZEILE}>
           <Button variant="outline" onClick={onClose} disabled={speichern.isPending}>Abbrechen</Button>
           <Button onClick={sichern} disabled={speichern.isPending || unveraendert}>
             {speichern.isPending ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Speichert…</> : 'Speichern'}
@@ -828,13 +837,13 @@ function StatusDialog({ d, status, onClose, onTyp, onBuchungAnlegen }: {
 
   return (
     <Dialog open onOpenChange={() => !busy && onClose()}>
-      <DialogContent className={cn('max-h-[90vh] overflow-y-auto', pruefung === 'kontoauszug' || pruefung === 'nebenkosten' ? 'sm:max-w-3xl' : 'sm:max-w-lg')}>
+      <DialogContent className={cn(FENSTER_SCHMAL, pruefung === 'kontoauszug' || pruefung === 'nebenkosten' ? 'sm:max-w-3xl' : 'sm:max-w-lg')}>
         <DialogHeader>
           <DialogTitle>
             {pruefung === 'buchung' ? 'Buchung' : pruefung === 'kontoauszug' ? 'Kontoauszug prüfen'
               : pruefung === 'nebenkosten' ? 'Nebenkostenabrechnung übernehmen' : 'Zahlung'}
           </DialogTitle>
-          <DialogDescription className="truncate">{d.file_name}</DialogDescription>
+          <DialogDescription className="[overflow-wrap:anywhere]">{d.file_name}</DialogDescription>
         </DialogHeader>
 
         {/* Typ ändern auch von hier (09.12.2026) — der Chip in der Liste war nicht als Knopf erkennbar */}
@@ -859,7 +868,7 @@ function StatusDialog({ d, status, onClose, onTyp, onBuchungAnlegen }: {
               Abgleich mit der Buchungsnummer, die beim Anlegen der Buchung eingetragen wurde;
               ohne Treffer über Gastname und Anreisetag („vermutlich erfasst").
             </p>
-            <div className="flex justify-end gap-2">
+            <div className={KNOPFZEILE}>
               <Button variant="outline" onClick={onClose} disabled={busy}>Abbrechen</Button>
               <Button variant="outline" onClick={angabenSpeichern} disabled={busy}>Nummer speichern</Button>
             </div>

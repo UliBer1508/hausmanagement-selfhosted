@@ -60,7 +60,7 @@ export default function DocumentSettings({ onClose }: { onClose: () => void }) {
 
   return (
     <Dialog open onOpenChange={onClose}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl [&>*]:min-w-0">
         <DialogHeader>
           <DialogTitle>Dokumentenverwaltung · Einstellungen</DialogTitle>
           <DialogDescription>Typen, Objekte und Ablageorte.</DialogDescription>

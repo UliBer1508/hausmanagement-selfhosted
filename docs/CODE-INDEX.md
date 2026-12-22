@@ -1391,6 +1391,11 @@ die Wäscheabfrage) + `objektNamen` + `bezugLabel`/Select in `useDocuments`;
 `document_locations` und `document_links`; Max (`chat-assistant`:
 `weitereBezuege`, `executeSearchDocuments`, Werkzeugbeschreibung).
 
+**Fenster am Handy (22.12.2026):** Fenster in `DocumentsTab.tsx` nutzen `FENSTER_SCHMAL`
+(`[&>*]:min-w-0`) und `KNOPFZEILE`. Grund: `DialogContent` ist ein Grid — ohne `min-w-0`
+schiebt ein langer Dateiname Auswahlfeld und Knöpfe rechts aus dem Fenster. Lange Namen
+und Pfade umbrechen (`[overflow-wrap:anywhere]`) statt `truncate`.
+
 **Buchungsportal (NEU 01.10.2026, SQL 61):** Tabelle `booking_portals`
 (`key` = `bookings.platform`, `dokument_begriffe`), Spalte `documents.portal_id`.
 Fest hinterlegt (Belvilla, Airbnb, Booking.com, VRBO), in den Einstellungen nur
