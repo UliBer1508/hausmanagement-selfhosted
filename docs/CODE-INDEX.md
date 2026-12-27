@@ -1391,6 +1391,13 @@ die Wäscheabfrage) + `objektNamen` + `bezugLabel`/Select in `useDocuments`;
 `document_locations` und `document_links`; Max (`chat-assistant`:
 `weitereBezuege`, `executeSearchDocuments`, Werkzeugbeschreibung).
 
+**Buchung suchen beim Ablegen (27.12.2026):** `useEntities('buchung')` lädt alle
+Buchungen (Limit 1000), gesucht wird in der Liste mit `lib/entitySearch.ts`
+(`filterEntities`: Gast, Haus, Datum, Buchungsnummer; Tests:
+`src/test/entitySearch.test.ts`). Treffer stehen direkt unter dem Suchfeld
+(`ZuordnungZeile`). Grund: `ilike('guests.name')` ohne `!inner` filtert die
+Buchungen nicht, und das Limit 50 ließ ältere Buchungen fehlen.
+
 **Fenster am Handy (22.12.2026):** Fenster in `DocumentsTab.tsx` nutzen `FENSTER_SCHMAL`
 (`[&>*]:min-w-0`) und `KNOPFZEILE`. Grund: `DialogContent` ist ein Grid — ohne `min-w-0`
 schiebt ein langer Dateiname Auswahlfeld und Knöpfe rechts aus dem Fenster. Lange Namen

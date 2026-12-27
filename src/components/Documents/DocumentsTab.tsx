@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
+import { filterEntities } from '@/lib/entitySearch';
 import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -120,9 +121,9 @@ export default function DocumentsTab() {
   const { data: docs = [], isLoading } = useDocuments();
   const removeDoc = useRemoveDocument();
   // Rechtliche Verfahren als Filter (SQL 71)
-  const { data: verfahrenListe = [] } = useEntities('verfahren', '');
+  const { data: verfahrenListe = [] } = useEntities('verfahren');
   // Mieter als Filter (SQL 87)
-  const { data: mieterListe = [] } = useEntities('mieter', '');
+  const { data: mieterListe = [] } = useEntities('mieter');
 
   const [view, setView] = useState<'suche' | 'ordner'>('suche');
   const [dialog, setDialog] = useState<'upload' | 'settings' | null>(null);
@@ -1181,7 +1182,6 @@ export function AblageDialog({ types, onClose, preset }: {
   const [typeId, setTypeId] = useState(preset?.typeId ?? types[0]?.id ?? '');
   const [target, setTarget] = useState<LinkTarget>(preset?.target ?? 'provider');
   const [entityId, setEntityId] = useState(preset?.entityId ?? '');
-  const [entitySearch, setEntitySearch] = useState('');
 
   // 2. und 3. Zuordnung — optional, gehen nach document_links.
   const [art2, setArt2] = useState<LinkTarget>('keine');
@@ -1228,7 +1228,7 @@ export function AblageDialog({ types, onClose, preset }: {
 
   // Objektlisten fuer den Abgleich. Sie sind ohnehin geladen, weil die
   // Zuordnungszeilen sie brauchen — react-query liefert aus dem Speicher.
-  const { data: alleVendoren = [] } = useEntities('vendor', '');
+  const { data: alleVendoren = [] } = useEntities('vendor');
   const { data: portale = [] } = useBookingPortals();
   const { data: vendorStamm = [] } = useVendors(true);
   /*
@@ -1872,7 +1872,7 @@ export function AblageDialog({ types, onClose, preset }: {
   };
 
   const type = types.find((t) => t.id === typeId);
-  const { data: entities = [], isFetching } = useEntities(target, entitySearch);
+  const { data: entities = [] } = useEntities(target);
   const chosen: EntityOption | undefined = entities.find((e) => e.id === entityId);
 
   // Festgelegten Ablageort suchen: Objekt (bzw. dessen Ablageort-Objekt)
@@ -3076,7 +3076,9 @@ function ZuordnungZeile({
   onObjekt: (v: string) => void;
 }) {
   const [suche, setSuche] = useState('');
-  const { data: objekte = [], isFetching } = useEntities(art, suche);
+  const { data: objekte = [], isFetching } = useEntities(art);
+  const sucht = art === 'buchung' && suche.trim() !== '';
+  const treffer = sucht ? filterEntities(objekte, suche) : [];
 
   return (
     <div className="mb-3 grid gap-3 sm:grid-cols-[190px_minmax(0,1fr)]">
@@ -3100,8 +3102,29 @@ function ZuordnungZeile({
         ) : (
           <>
             {art === 'buchung' && (
-              <Input className="mb-1.5" placeholder="Gast suchen…" value={suche}
+              <Input className="mb-1.5" placeholder="Gast oder Buchungsnummer suchen…" value={suche}
                 onChange={(e) => setSuche(e.target.value)} />
+            )}
+            {/* Treffer stehen direkt unter dem Suchfeld. Frueher lagen sie
+                verdeckt in der zugeklappten Auswahl — es sah aus, als sei
+                die Buchung nicht vorhanden. */}
+            {sucht && (
+              <div className="mb-1.5 max-h-48 overflow-y-auto rounded-md border">
+                {treffer.length === 0 ? (
+                  <p className="px-3 py-2 text-sm text-muted-foreground">
+                    {isFetching ? 'Wird geladen…' : 'Keine Buchung gefunden.'}
+                  </p>
+                ) : treffer.map((e) => (
+                  <button key={e.id} type="button"
+                    className="block w-full border-b px-3 py-2 text-left text-sm last:border-b-0 hover:bg-muted"
+                    onClick={() => { onObjekt(e.id); setSuche(''); }}>
+                    {e.label}
+                    {e.bookingNumber && (
+                      <span className="ml-1 text-muted-foreground">· {e.bookingNumber}</span>
+                    )}
+                  </button>
+                ))}
+              </div>
             )}
             <Select value={objektId} onValueChange={onObjekt}>
               <SelectTrigger>
