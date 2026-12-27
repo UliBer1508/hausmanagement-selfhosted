@@ -1173,16 +1173,21 @@ export interface EntityOption {
   /** Fuer den Ablageort: bei Buchung/Reinigung/Waesche das zugehoerige Haus. */
   locationType: LinkTarget;
   locationId: string | null;
+  /** Nur bei Buchungen: fuer die Suche nach der Buchungsnummer. */
+  bookingNumber?: string | null;
 }
 
-/** Laedt die auswaehlbaren Objekte je Zuordnungsart. */
-export function useEntities(target: LinkTarget, search: string) {
+/**
+ * Laedt die auswaehlbaren Objekte je Zuordnungsart. Gesucht wird danach in der
+ * Liste selbst (`filterEntities`) — so arbeiten Auswahlzeile und Ablage-Dialog
+ * mit denselben Eintraegen, und Haus/Ablageort sind auch bei einer alten
+ * Buchung bekannt.
+ */
+export function useEntities(target: LinkTarget) {
   return useQuery({
-    queryKey: ['doc-entities', target, search],
+    queryKey: ['doc-entities', target],
     enabled: target !== 'keine',
     queryFn: async (): Promise<EntityOption[]> => {
-      const like = `%${search.trim()}%`;
-
       if (target === 'haus') {
         const { data, error } = await supabase
           .from('houses').select('id, name').order('name').limit(100);
@@ -1234,19 +1239,17 @@ export function useEntities(target: LinkTarget, search: string) {
       }
 
       if (target === 'buchung') {
-        let q = supabase
+        const { data, error } = await supabase
           .from('bookings')
-          .select('id, check_in, check_out, house_id, houses:house_id(name), guests!bookings_guest_id_fkey(name)')
+          .select('id, check_in, house_id, external_booking_id, houses:house_id(name), guests!bookings_guest_id_fkey(name)')
           .order('check_in', { ascending: false })
-          .limit(50);
-        if (search.trim()) q = q.ilike('guests.name', like);
-
-        const { data, error } = await q;
+          .limit(1000);
         if (error) throw error;
         return (data ?? []).map((b: any) => ({
           id: b.id,
           label: `${new Date(b.check_in).toLocaleDateString('de-DE')} · ${b.houses?.name ?? '—'} · ${b.guests?.name ?? 'ohne Gast'}`,
           houseId: b.house_id,
+          bookingNumber: b.external_booking_id,
           // Eine einzelne Buchung hat keinen eigenen Ordner — der Ablageort
           // haengt am Haus.
           locationType: 'haus' as LinkTarget,
