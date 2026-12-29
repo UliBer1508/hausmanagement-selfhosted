@@ -271,7 +271,6 @@ const LinenOrdersList = ({ onEditOrder, onDeleteOrder, houseId }: LinenOrdersLis
             <LaundryOrderCard
               key={order.id}
               order={order}
-              colorVariant="purple"
               variant="full"
               onEdit={onEditOrder}
               onDelete={onDeleteOrder}

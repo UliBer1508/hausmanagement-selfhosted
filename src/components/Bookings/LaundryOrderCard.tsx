@@ -7,11 +7,13 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Trash2, CheckCircle, Link2, RotateCcw, ChevronDown, StickyNote, AlertTriangle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { getLinenColorLabel, LinenColor, getItemColorLabel, ItemColor } from '@/types/linen';
-import { translateItemType, getLinenStatusBadge } from '@/lib/linenOrderHelpers';
+import { translateItemType } from '@/lib/linenOrderHelpers';
 import { getGuestName } from '@/lib/guestHelpers';
 import { getExternalStatusBadgeInfo } from '@/hooks/useExternalOrderStatus';
 import NotesQuickDialog from '@/components/shared/NotesQuickDialog';
 import ChangedByLine from '@/components/shared/ChangedByLine';
+import CardStatusPill from '@/components/shared/CardStatusPill';
+import { getLinenCardStatus } from '@/lib/cardStatus';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { useQueryClient, useQuery } from '@tanstack/react-query';
@@ -50,7 +52,6 @@ const hasItemColor = (itemType: string): boolean => {
 
 interface LaundryOrderCardProps {
   order: any;
-  colorVariant: 'green' | 'blue' | 'purple';
   variant?: 'overview' | 'full';
   isPending?: boolean;
   onEdit?: (order: any) => Promise<void> | void;
@@ -63,7 +64,7 @@ interface LaundryOrderCardProps {
   externalStatus?: { status: string; totalPrice: number } | null;
 }
 
-const LaundryOrderCard = ({ order, colorVariant, variant = 'full', isPending = false, onEdit, onDelete, onConfirm, onSync, onResetSync, isSyncing = false, externalSyncEnabled = false, externalStatus = null }: LaundryOrderCardProps) => {
+const LaundryOrderCard = ({ order, variant = 'full', isPending = false, onEdit, onDelete, onConfirm, onSync, onResetSync, isSyncing = false, externalSyncEnabled = false, externalStatus = null }: LaundryOrderCardProps) => {
   const [isItemsOpen, setIsItemsOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const [savingNotes, setSavingNotes] = useState(false);
@@ -88,35 +89,6 @@ const LaundryOrderCard = ({ order, colorVariant, variant = 'full', isPending = f
       toast({ title: 'Fehler beim Speichern', description: err.message, variant: 'destructive' });
     } finally {
       setSavingNotes(false);
-    }
-  };
-
-  const getBorderColor = (variant: string) => {
-    switch (variant) {
-      case 'green':
-        return 'border-l-green-500';
-      case 'blue':
-        return 'border-l-blue-500';
-      case 'purple':
-        return 'border-l-purple-500';
-      default:
-        return 'border-l-gray-500';
-    }
-  };
-
-  const getStatusText = (status: string, isPendingFlag: boolean) => {
-    if (isPendingFlag) return 'Ausstehend';
-    switch (status) {
-      case 'offen':
-        return 'Offen';
-      case 'ausstehend':
-        return 'Ausstehend';
-      case 'delivered':
-        return 'Geliefert';
-      case 'cancelled':
-        return 'Storniert';
-      default:
-        return status;
     }
   };
 
@@ -252,7 +224,7 @@ const LaundryOrderCard = ({ order, colorVariant, variant = 'full', isPending = f
         }
       } : undefined}
       className={cn(
-        `border-l-4 ${getBorderColor(colorVariant)} bg-laundry-bg relative flex flex-col h-full`,
+        'border-l-4 border-l-gray-300 bg-laundry-bg relative flex flex-col h-full',
         isPending && "border-dashed opacity-90",
         isClickable && "cursor-pointer hover:shadow-md transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
       )}
@@ -292,9 +264,7 @@ const LaundryOrderCard = ({ order, colorVariant, variant = 'full', isPending = f
             )}
           </button>
         )}
-        <span className={cn('text-xs font-bold px-2 py-1 rounded-full border shrink-0', getLinenStatusBadge(order.status).className)}>
-          {getStatusText(order.status, isPending)}
-        </span>
+        <CardStatusPill status={getLinenCardStatus(isPending ? { ...order, status: 'ausstehend' } : order)} />
       </div>
 
       <CardContent className="p-3 flex-1 flex flex-col">

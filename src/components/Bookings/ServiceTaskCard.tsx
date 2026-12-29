@@ -8,6 +8,8 @@ import { de } from 'date-fns/locale';
 import EditCleaningTaskDialog from '@/components/Cleaning/EditCleaningTaskDialog';
 import NotesQuickDialog from '@/components/shared/NotesQuickDialog';
 import ChangedByLine from '@/components/shared/ChangedByLine';
+import CardStatusPill from '@/components/shared/CardStatusPill';
+import { getCleaningCardStatus } from '@/lib/cardStatus';
 import { getGuestName } from '@/lib/guestHelpers';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
@@ -15,12 +17,11 @@ import { useQueryClient } from '@tanstack/react-query';
 
 interface ServiceTaskCardProps {
   task: any;
-  colorVariant: 'green' | 'blue' | 'purple';
   onTaskUpdated?: () => void;
   houseName?: string;
 }
 
-const ServiceTaskCard = ({ task, colorVariant, onTaskUpdated, houseName: houseNameProp }: ServiceTaskCardProps) => {
+const ServiceTaskCard = ({ task, onTaskUpdated, houseName: houseNameProp }: ServiceTaskCardProps) => {
   const [showEditDialog, setShowEditDialog] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const [savingNotes, setSavingNotes] = useState(false);
@@ -43,32 +44,6 @@ const ServiceTaskCard = ({ task, colorVariant, onTaskUpdated, houseName: houseNa
       toast({ title: 'Fehler beim Speichern', description: err.message, variant: 'destructive' });
     } finally {
       setSavingNotes(false);
-    }
-  };
-
-  const getBorderColor = (variant: string) => {
-    switch (variant) {
-      case 'green':
-        return 'border-l-green-500';
-      case 'blue':
-        return 'border-l-blue-500';
-      case 'purple':
-        return 'border-l-purple-500';
-      default:
-        return 'border-l-gray-500';
-    }
-  };
-
-  const getStatusText = (status: string) => {
-    switch (status) {
-      case 'scheduled':
-        return 'Geplant';
-      case 'in_progress':
-        return 'Läuft';
-      case 'completed':
-        return 'Fertig';
-      default:
-        return status;
     }
   };
 
@@ -118,7 +93,7 @@ const ServiceTaskCard = ({ task, colorVariant, onTaskUpdated, houseName: houseNa
       <ClickableCard
         aria-label={`${getServiceLabel(task.service_type)} bearbeiten`}
         onActivate={() => setShowEditDialog(true)}
-        className={`border-l-4 ${getBorderColor(colorVariant)} bg-blue-50 overflow-hidden flex flex-col h-full`}
+        className="border-l-4 border-l-gray-300 bg-blue-50 overflow-hidden flex flex-col h-full"
       >
         {/* Kopfbalken */}
         <div
@@ -153,12 +128,7 @@ const ServiceTaskCard = ({ task, colorVariant, onTaskUpdated, houseName: houseNa
               <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-300 border border-white" />
             )}
           </button>
-          <span
-            className="text-[10px] font-extrabold px-2 py-1 rounded-full bg-white/95 shrink-0"
-            style={{ color: '#2563eb' }}
-          >
-            {getStatusText(task.status)}
-          </span>
+          <CardStatusPill status={getCleaningCardStatus(task)} />
         </div>
 
         <CardContent className="p-3 flex-1 flex flex-col">

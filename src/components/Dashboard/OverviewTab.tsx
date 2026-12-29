@@ -198,10 +198,9 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       <div className="space-y-6">
         <div>
         <div className="space-y-6">
-            {filteredBookings?.map((booking, index) => {
+            {filteredBookings?.map((booking) => {
               const { tasks, laundry } = getBookingRelatedData(booking.id);
               const filteredTasks = getFilteredTasksByService(tasks);
-              const colorVariant = index === 0 ? 'green' : index === 1 ? 'blue' : 'purple';
 
               return (
                 <div key={booking.id} className="relative bg-white rounded-lg border border-gray-200 shadow-sm">
@@ -209,14 +208,13 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                       <BookingCard
                         booking={booking}
-                        colorVariant={colorVariant as any}
                         onBookingUpdated={() => window.location.reload()}
                       />
 
                       <div className="space-y-3">
                         {filteredTasks.length > 0 ? (
                           filteredTasks.map((task) => (
-                            <ServiceTaskCard key={task.id} task={task} colorVariant={colorVariant as any} houseName={booking.houses?.name} onTaskUpdated={() => window.location.reload()} />
+                            <ServiceTaskCard key={task.id} task={task} houseName={booking.houses?.name} onTaskUpdated={() => window.location.reload()} />
                           ))
                         ) : (
                           <div
@@ -246,7 +244,6 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                             <LaundryOrderCard
                               key={order.id}
                               order={order}
-                              colorVariant={colorVariant as any}
                               variant="overview"
                               onEdit={handleEditLinenOrder}
                               onSync={async (order) => {
@@ -310,7 +307,6 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                     <ServiceTaskCard
                       key={task.id}
                       task={task}
-                      colorVariant="blue"
                       onTaskUpdated={() => window.location.reload()}
                     />
                   ))}
@@ -335,7 +331,6 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                     <LaundryOrderCard
                       key={order.id}
                       order={order}
-                      colorVariant="purple"
                       variant="overview"
                       onEdit={handleEditLinenOrder}
                       onSync={async (o) => {
