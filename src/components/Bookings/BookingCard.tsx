@@ -13,6 +13,8 @@ import { useGuestLoyaltySettings } from '@/hooks/useSystemSettings';
 import { withLoyaltyDefaults } from '@/lib/guestLoyalty';
 import NotesQuickDialog from '@/components/shared/NotesQuickDialog';
 import ChangedByLine from '@/components/shared/ChangedByLine';
+import CardStatusPill from '@/components/shared/CardStatusPill';
+import { getBookingCardStatus } from '@/lib/cardStatus';
 import BookingPaymentBadge from '@/components/shared/BookingPaymentBadge';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
@@ -20,11 +22,10 @@ import { useQueryClient } from '@tanstack/react-query';
 
 interface BookingCardProps {
   booking: BookingWithHouse;
-  colorVariant: 'green' | 'blue' | 'purple';
   onBookingUpdated?: () => void;
 }
 
-const BookingCard = ({ booking, colorVariant, onBookingUpdated }: BookingCardProps) => {
+const BookingCard = ({ booking, onBookingUpdated }: BookingCardProps) => {
   const { data: stayCounts } = useGuestStayCounts();
   const { data: rawLoyalty } = useGuestLoyaltySettings();
   const category = getGuestCategory(stayCounts, booking, withLoyaltyDefaults(rawLoyalty).returning.min_stays);
@@ -132,45 +133,6 @@ const BookingCard = ({ booking, colorVariant, onBookingUpdated }: BookingCardPro
       <Badge variant="outline" className="bg-blue-100 text-blue-800 text-[10px] px-1.5 py-0">Neuer Gast</Badge>
     );
 
-  const getBorderColor = (variant: string) => {
-    switch (variant) {
-      case 'green':
-        return 'border-l-green-500';
-      case 'blue':
-        return 'border-l-blue-500';
-      case 'purple':
-        return 'border-l-purple-500';
-      default:
-        return 'border-l-gray-500';
-    }
-  };
-
-  const getStatusText = (status: string) => {
-    switch (status) {
-      case 'confirmed':
-        return 'Bestätigt';
-      case 'checked_in':
-        return 'Eingecheckt';
-      case 'completed':
-        return 'Abgeschlossen';
-      default:
-        return status;
-    }
-  };
-
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'confirmed':
-        return 'bg-green-100 text-green-800 border-green-300';
-      case 'checked_in':
-        return 'bg-blue-100 text-blue-800 border-blue-300';
-      case 'completed':
-        return 'bg-gray-100 text-gray-800 border-gray-300';
-      default:
-        return '';
-    }
-  };
-
   return (
     <>
       <Card
@@ -187,7 +149,7 @@ const BookingCard = ({ booking, colorVariant, onBookingUpdated }: BookingCardPro
             setEditOpen(true);
           }
         }}
-        className={`border-l-4 ${getBorderColor(colorVariant)} bg-yellow-50 relative cursor-pointer hover:shadow-md transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring overflow-hidden flex flex-col h-full`}
+        className="border-l-4 border-l-gray-300 bg-yellow-50 relative cursor-pointer hover:shadow-md transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring overflow-hidden flex flex-col h-full"
       >
         {/* Kopfbalken */}
         <div
@@ -222,12 +184,7 @@ const BookingCard = ({ booking, colorVariant, onBookingUpdated }: BookingCardPro
               <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-300 border border-white" />
             )}
           </button>
-          <span
-            className="text-[10px] font-extrabold px-2 py-1 rounded-full bg-white/95 shrink-0"
-            style={{ color: '#d97706' }}
-          >
-            {getStatusText(booking.status)}
-          </span>
+          <CardStatusPill status={getBookingCardStatus(booking)} />
         </div>
 
         <CardContent className="p-3 flex-1 flex flex-col">

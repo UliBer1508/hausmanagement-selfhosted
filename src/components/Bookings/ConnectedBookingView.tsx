@@ -464,7 +464,6 @@ const ConnectedBookingView = () => {
                 {/* Booking Card */}
                 <BookingCard 
                   booking={booking} 
-                  colorVariant={colorVariant} 
                   onBookingUpdated={() => window.location.reload()}
                 />
                 
@@ -472,7 +471,7 @@ const ConnectedBookingView = () => {
                 <div className="space-y-3">
                   {tasks.length > 0 ? (
                     tasks.map((task) => (
-                      <ServiceTaskCard key={task.id} task={task} colorVariant={colorVariant} houseName={booking.houses?.name} onTaskUpdated={() => window.location.reload()} />
+                      <ServiceTaskCard key={task.id} task={task} houseName={booking.houses?.name} onTaskUpdated={() => window.location.reload()} />
                     ))
                   ) : (
                     <div className="text-center text-muted-foreground py-8 border-2 border-dashed border-muted rounded-lg bg-blue-50">
@@ -492,7 +491,6 @@ const ConnectedBookingView = () => {
                       <LaundryOrderCard 
                         key={order.id} 
                         order={order} 
-                        colorVariant={colorVariant}
                         onEdit={handleEditLinenOrder}
                         onSync={async (order) => {
                           setSyncingOrderId(order.id);

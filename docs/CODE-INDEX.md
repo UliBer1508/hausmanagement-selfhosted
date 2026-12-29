@@ -181,6 +181,24 @@ der Abfrage `dashboard-bookings-v2` (`pages/OriginalDashboard.tsx`) und kommt in
 **Nicht verwechseln** mit dem Zahlstatus der Reinigungsaufträge (`service_tasks.payment_status`,
 eigene Badges in `ServiceTaskCard` / `CleaningManagement`).
 
+### Status-Schild der drei Karten — EINE Regel (NEU 29.12.2026)
+
+`BookingCard`, `ServiceTaskCard` und `LaundryOrderCard` zeigen den Status über
+`shared/CardStatusPill.tsx`; Text und Farbe entscheidet allein **`src/lib/cardStatus.ts`**
+(Test: `src/test/cardStatus.test.ts`).
+
+| Farbe | Bedeutung | Status |
+|---|---|---|
+| Grün + Haken | erledigt | `checked_in`, `completed`, `delivered` |
+| Gelb | eingeplant | `confirmed`, `scheduled`, `in_progress`, `delayed`, `ausstehend`, `bestellt` |
+| Orange „Prüfen“ | Uli muss freigeben | `draft`, `offen` ab 30 Tagen vor Anreise (`REVIEW_DAYS_BEFORE_ARRIVAL`) |
+| Rot „Überfällig“ | Termin vorbei, nicht erledigt | berechnet aus `check_in` / `scheduled_date` / `delivery_date` |
+| Weiß | später zu prüfen / storniert | `draft`, `offen` mehr als 30 Tage vorher, `cancelled` |
+
+Der linke Kartenrand ist neutral grau und trägt **keine** Bedeutung (früher
+`colorVariant` nach Listenposition — grün hieß nur „erste Buchung“).
+Nicht umgestellt: Tab „Reinigung“ (`CleaningManagement.tsx`, eigene Badges).
+
 ### „Marketing-Aktion passt zur Buchung" — zwei Aufrufer, EINE Regel (NEU 13.12.2026)
 
 | Sichtbar in | Datei | Rolle |
